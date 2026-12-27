@@ -5,7 +5,9 @@ import { dbWrite } from "./dbWrites";
 import { logger } from "./logger";
 import { toast } from "../stores/toastStore";
 
-const memoryFallback = new Map<string, string>();
+// Desktop app: rows of the open workspace, loaded from SQLite. SQLite stays the only persistent copy.
+// Browser mode without localStorage (tests, SSR) uses it as well.
+let cache = new Map<string, string>();
 
 function isLocalStorageAvailable(): boolean {
   return (
@@ -13,20 +15,25 @@ function isLocalStorageAvailable(): boolean {
   );
 }
 
+/** Browser mode has no database, there localStorage is the store. */
+function usesLocalStorage(): boolean {
+  return !isTauriAvailable() && isLocalStorageAvailable();
+}
+
 const WRITE_ERROR_TOAST_INTERVAL_MS = 10_000;
 let lastWriteErrorToast = 0;
 
-/** Logs every failed DB write; shows one toast per burst so a broken DB doesn't spam. */
-export function reportDbWriteError(cmd: string, error: unknown): void {
+/** Logs every failed write; shows one toast per burst so a broken DB doesn't spam. */
+export function reportDbWriteError(
+  cmd: string,
+  error: unknown,
+  message = "Speichern fehlgeschlagen. Änderungen gehen beim Neustart verloren.",
+): void {
   logger.error(`DB-Schreibfehler (${cmd}): ${error}`);
   const now = Date.now();
   if (now - lastWriteErrorToast < WRITE_ERROR_TOAST_INTERVAL_MS) return;
   lastWriteErrorToast = now;
-  toast(
-    "Speichern fehlgeschlagen. Änderungen gehen beim Neustart verloren.",
-    "error",
-    6000,
-  );
+  toast(message, "error", 6000);
 }
 
 function isEntityBackedKey(key: string): boolean {
@@ -36,7 +43,8 @@ function isEntityBackedKey(key: string): boolean {
 // Pure UI preferences that are not tenant data survive a workspace switch.
 const UI_PREF_PREFIXES = ["etasks:kanban:", "etasks:planning:"];
 
-function clearTenantData(): void {
+/** Earlier versions mirrored the workspace into localStorage. */
+function clearLegacyMirror(): void {
   if (!isLocalStorageAvailable()) return;
   const stale: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
@@ -52,78 +60,37 @@ function clearTenantData(): void {
 }
 
 /**
- * Sync all entity tables from the open SQLite DB into localStorage.
- * Called once after db_open() so all existing store code continues
- * to work against localStorage without modification.
+ * Loads the open workspace from SQLite into the cache the stores read from. Called after db_open().
  *
- * Tenant data of a previously open workspace is cleared first, so nothing
- * leaks into the new one. A failing load is reported, never silently ignored.
+ * All or nothing: if one table cannot be read, this throws and the cache stays as it was. A partly
+ * loaded workspace would look like deleted data, and the cleanup at start would write that back.
  */
 export async function syncFromDatabase(): Promise<void> {
   if (!isTauriAvailable()) return;
-  clearTenantData();
+  const next = new Map<string, string>();
   try {
-    const entityLoads: Array<[string, string]> = [
-      ["list_tasks", KEYS.tasks],
-      ["list_projects", KEYS.projects],
-      ["list_clients", KEYS.clients],
-      ["list_services", KEYS.services],
-      ["list_billing_items", KEYS.billingItems],
-      ["list_billing_item_tasks", KEYS.billingItemTasks],
-      ["list_time_entries", KEYS.timeEntries],
-      ["list_day_plans", KEYS.dayPlans],
-      ["list_blocks", KEYS.blocks],
-      ["list_goals", KEYS.goals],
-      ["list_notes", KEYS.notes],
-      ["list_templates", KEYS.templates],
-      ["list_invoices", KEYS.invoices],
-    ];
-    const results = await Promise.allSettled(
-      entityLoads.map(([cmd]) => command<unknown[]>(cmd)),
+    const rows = await Promise.all(
+      ENTITY_LOADS.map(([cmd]) => command<unknown[]>(cmd)),
     );
-    const keys = await command<string[]>("db_all_keys");
-    const kvRows: Array<[string, string | null]> = [];
-    for (const key of keys) {
+    rows.forEach((list, i) => next.set(ENTITY_LOADS[i][1], JSON.stringify(list)));
+    for (const key of await command<string[]>("db_all_keys")) {
       if (isEntityBackedKey(key)) continue;
-      kvRows.push([key, await command<string | null>("db_get", { key })]);
-    }
-
-    if (isLocalStorageAvailable()) {
-      const failed: string[] = [];
-      for (let i = 0; i < entityLoads.length; i++) {
-        const result = results[i];
-        if (result.status === "fulfilled") {
-          localStorage.setItem(
-            entityLoads[i][1],
-            JSON.stringify(result.value),
-          );
-        } else {
-          failed.push(entityLoads[i][0]);
-          logger.error(`${entityLoads[i][0]} fehlgeschlagen: ${result.reason}`);
-        }
-      }
-      for (const [key, raw] of kvRows) {
-        if (raw !== null) localStorage.setItem(key, raw);
-      }
-      if (failed.length > 0) {
-        toast(
-          "Daten konnten nicht vollständig geladen werden. Bitte die App neu starten.",
-          "error",
-          6000,
-        );
-      }
+      const raw = await command<string | null>("db_get", { key });
+      if (raw !== null) next.set(key, raw);
     }
   } catch (e) {
     logger.error(`syncFromDatabase fehlgeschlagen: ${e}`);
-    toast("Daten konnten nicht geladen werden.", "error", 6000);
+    throw e;
   }
+  cache = next;
+  clearLegacyMirror();
 }
 
 export function storageGet<T>(key: string): T | null {
   try {
-    const raw = isLocalStorageAvailable()
+    const raw = usesLocalStorage()
       ? localStorage.getItem(key)
-      : (memoryFallback.get(key) ?? null);
+      : (cache.get(key) ?? null);
     if (raw === null) return null;
     return JSON.parse(raw) as T;
   } catch {
@@ -133,10 +100,19 @@ export function storageGet<T>(key: string): T | null {
 
 export function storageSet<T>(key: string, value: T): void {
   const raw = JSON.stringify(value);
-  if (isLocalStorageAvailable()) {
-    localStorage.setItem(key, raw);
+  if (usesLocalStorage()) {
+    try {
+      localStorage.setItem(key, raw);
+    } catch (e) {
+      reportDbWriteError(
+        "localStorage",
+        e,
+        "Nicht gespeichert: Der Speicher des Browsers ist voll.",
+      );
+      throw e;
+    }
   } else {
-    memoryFallback.set(key, raw);
+    cache.set(key, raw);
   }
   // Only legacy key/value state belongs in the KV table.
   if (isTauriAvailable() && !isEntityBackedKey(key)) {
@@ -147,10 +123,10 @@ export function storageSet<T>(key: string, value: T): void {
 }
 
 export function storageRemove(key: string): void {
-  if (isLocalStorageAvailable()) {
+  if (usesLocalStorage()) {
     localStorage.removeItem(key);
   } else {
-    memoryFallback.delete(key);
+    cache.delete(key);
   }
   if (isTauriAvailable() && !isEntityBackedKey(key)) {
     dbWrite("db_remove", { key }).catch((e) =>
@@ -178,20 +154,22 @@ export const KEYS = {
   termine: "etasks:termine",
 } as const;
 
-// KEYS.termine is intentionally excluded: no Rust commands exist for it yet.
-// Termine use the KV table (db_set/db_get) so data persists in SQLite as a blob.
-const ENTITY_BACKED_KEYS = new Set<string>([
-  KEYS.tasks,
-  KEYS.blocks,
-  KEYS.goals,
-  KEYS.notes,
-  KEYS.clients,
-  KEYS.projects,
-  KEYS.timeEntries,
-  KEYS.templates,
-  KEYS.billingItems,
-  KEYS.billingItemTasks,
-  KEYS.dayPlans,
-  KEYS.services,
-  KEYS.invoices,
-]);
+const ENTITY_LOADS: Array<[command: string, key: string]> = [
+  ["list_tasks", KEYS.tasks],
+  ["list_projects", KEYS.projects],
+  ["list_clients", KEYS.clients],
+  ["list_services", KEYS.services],
+  ["list_billing_items", KEYS.billingItems],
+  ["list_billing_item_tasks", KEYS.billingItemTasks],
+  ["list_time_entries", KEYS.timeEntries],
+  ["list_day_plans", KEYS.dayPlans],
+  ["list_blocks", KEYS.blocks],
+  ["list_goals", KEYS.goals],
+  ["list_notes", KEYS.notes],
+  ["list_templates", KEYS.templates],
+  ["list_invoices", KEYS.invoices],
+  ["list_termine", KEYS.termine],
+  ["list_week_plans", KEYS.weekPlans],
+];
+
+const ENTITY_BACKED_KEYS = new Set<string>(ENTITY_LOADS.map(([, key]) => key));

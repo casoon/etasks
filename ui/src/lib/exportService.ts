@@ -15,6 +15,7 @@ import {
   loadWeekPlans,
 } from "./db";
 import { storageGet, storageSet, syncFromDatabase, KEYS } from "./storage";
+import { blockDbWrites } from "./dbWrites";
 import { $bridgeServices as $services, $bridgeInvoices as $invoices } from "../stores/coreBridge";
 import { $appConfig } from "../stores/configStore";
 import { metaAll } from "./metaStore";
@@ -250,7 +251,13 @@ export function importSummary(lists: BackupLists): { name: string; current: numb
 export async function applyBackup(lists: BackupLists): Promise<void> {
   if (isTauriAvailable()) {
     await command("import_snapshot", { payload: lists });
-    await syncFromDatabase();
+    try {
+      await syncFromDatabase();
+    } catch (error) {
+      const reason = "Der Import ist gespeichert, konnte aber nicht neu geladen werden. Bitte die App neu starten.";
+      blockDbWrites(reason);
+      throw new Error(`${reason} (${String(error)})`);
+    }
   } else {
     for (const [name, key] of IMPORT_LISTS) {
       if (lists[name]) storageSet(key, lists[name]);

@@ -7,8 +7,7 @@
   import { KANBAN_COLUMNS } from '../../domain/types';
   import { daysSince, formatHm, formatTime, today } from '../../domain/dateUtils';
   import { $activeTaskId as activeTaskIdStore } from '../../stores/timerStore';
-  import { deleteTaskCascade } from '../../lib/taskActions';
-  import { removeBlockForTask } from '../../stores/calendarStore';
+  import { deleteTaskCascade, postponeTask } from '../../lib/taskActions';
   import { getTaskDragData, hasTaskDragData, setTaskDragData } from '../../lib/taskDrag';
 
   export let projectId: string;
@@ -316,7 +315,7 @@
                   <TimerButton taskId={task.id} variant="round" />
                   <button
                     class="et-btn et-btn-sm"
-                    on:click={() => { removeBlockForTask(task.id); updateTask(task.id, { plannedDate: today(), scheduledStart: null, scheduledEnd: null }); }}
+                    on:click={() => postponeTask(task.id, today())}
                   >Für heute</button>
                 {/if}
                 <button class="et-btn et-btn-sm et-btn-ghost et-btn-icon" aria-label="Aufgabe „{task.title}“ bearbeiten" on:click={() => startEditCard(task)}>

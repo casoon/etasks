@@ -5,13 +5,14 @@
         $appConfig as appConfigStore,
         saveAppConfig,
     } from "../../stores/configStore";
+    import { toast } from "../../stores/toastStore";
     import { isTauriAvailable } from "../../lib/platform";
     import type { UserProfile } from "../../stores/configStore";
     import {
         normalizeProfileNumbers,
         type ProfileNumberErrors,
     } from "../../lib/profileNumbers";
-    import { onMount } from "svelte";
+    import { onDestroy, onMount } from "svelte";
     import { KEYS, storageGet } from "../../lib/storage";
     import { snapshotLabel, type SnapshotMeta } from "../../lib/navigation";
     import { settingsEntries, type SettingsSectionId } from "../../lib/settingsStatus";
@@ -21,7 +22,6 @@
     let config = appConfigStore.get();
     let profile: UserProfile = { ...config.profile };
     let saved = false;
-    let saving = false;
     let errorMsg = "";
     let numberErrors: ProfileNumberErrors = {};
     let logoImporting = false;
@@ -46,7 +46,7 @@
     $: offerPrefixError = validatePrefix(profile.offer_number_prefix);
 
     // Änderungen aus anderen Tabs (z. B. Arbeitsbereich) übernehmen, ohne ungespeicherte Profil-Eingaben zu verwerfen.
-    appConfigStore.subscribe((c) => {
+    const unsubscribe = appConfigStore.subscribe((c) => {
         if (!c) return;
         const previous = config.profile as unknown as Record<string, unknown>;
         const incoming = c.profile as unknown as Record<string, unknown>;
@@ -60,33 +60,27 @@
         profile = merged as unknown as UserProfile;
     });
 
+    /** Saves what is valid; a field with an error keeps its stored value until it is corrected. */
     async function saveProfile() {
-        saving = true;
-        saved = false;
         errorMsg = "";
+        const normalized = normalizeProfileNumbers(profile);
+        numberErrors = normalized.errors;
+        const invalid = [
+            ...Object.keys(numberErrors),
+            ...(invoicePrefixError ? ["invoice_number_prefix"] : []),
+            ...(offerPrefixError ? ["offer_number_prefix"] : []),
+        ];
+        const stored = config.profile as unknown as Record<string, unknown>;
+        const next = { ...normalized.profile } as unknown as Record<string, unknown>;
+        for (const field of invalid) next[field] = stored[field];
         try {
-            if (invoicePrefixError || offerPrefixError) {
-                errorMsg =
-                    invoicePrefixError ||
-                    offerPrefixError ||
-                    "Bitte prüfe die Nummernkreise.";
-                saving = false;
-                return;
-            }
-            const normalized = normalizeProfileNumbers(profile);
-            numberErrors = normalized.errors;
-            if (Object.keys(numberErrors).length > 0) {
-                errorMsg = "Bitte korrigiere die markierten Felder.";
-                return;
-            }
-            await saveAppConfig({ ...config, profile: normalized.profile });
-            profile = { ...normalized.profile };
-            saved = true;
-            setTimeout(() => (saved = false), 2500);
+            await saveAppConfig({ ...config, profile: next as unknown as UserProfile });
+            saved = invalid.length === 0;
+            if (!saved) errorMsg = "Nicht gespeichert: Bitte korrigiere die markierten Felder.";
         } catch (e) {
+            saved = false;
             errorMsg = `Speichern fehlgeschlagen: ${String(e)}`;
-        } finally {
-            saving = false;
+            toast(errorMsg, "error", 6000);
         }
     }
 
@@ -112,6 +106,7 @@
             if (imported) {
                 profile.logo = imported;
                 logoPreviewError = false;
+                await saveProfile();
             }
         } catch (e) {
             errorMsg = String(e);
@@ -149,6 +144,12 @@
         return () => clearInterval(id);
     });
 
+    // Leaving the view removes a focused field without a change event.
+    onDestroy(() => {
+        void saveProfile();
+        unsubscribe();
+    });
+
     $: desktop = isTauriAvailable();
     $: workspaceName = config.tenants?.find((t) => t.path === config.active_tenant)?.name ?? null;
     $: entries = settingsEntries({ profile, workspaceName: desktop ? workspaceName : null, snapshot, desktop });
@@ -178,7 +179,14 @@
             {/each}
         </nav>
 
+        <!-- svelte-ignore a11y-no-static-element-interactions -->
         <div class="flex-[999_1_480px] min-w-0 max-w-[820px] flex flex-col gap-4">
+        {#if activeSection !== "daten" && activeSection !== "arbeitsbereiche"}
+            <p class="text-[13px]" role="status" style="color:{errorMsg ? 'var(--et-danger)' : saved ? 'var(--et-success-text)' : 'var(--et-text-3)'}">
+                {errorMsg || (saved ? "Gespeichert" : "Änderungen werden automatisch gespeichert.")}
+            </p>
+        {/if}
+        <div class="flex flex-col gap-4" on:change={saveProfile}>
     {#if activeSection === "profil"}
         <!-- Profile section -->
         <section class="et-card p-5 flex flex-col gap-4">
@@ -310,9 +318,9 @@
                 </label>
                 <label class="flex flex-col gap-1">
                     <span class="et-label"
-                        >Steuernummer / USt-IdNr. (Fußzeile: „USt-IdNr.“)</span
+                        >Steuernummer oder USt-IdNr.</span
                     >
-                    <input class="et-field" bind:value={profile.tax_id} placeholder="z. B. 12/345/67890 oder USt-IdNr." />
+                    <input class="et-field" bind:value={profile.tax_id} placeholder="z. B. 12/345/67890 oder DE123456789" />
                 </label>
                 <label class="flex flex-col gap-1 col-span-2">
                     <span class="et-label">IBAN</span>
@@ -320,21 +328,6 @@
                 </label>
             </div>
 
-            <div class="flex items-center gap-3">
-                <button
-                    class="et-btn et-btn-primary"
-                    disabled={saving}
-                    on:click={saveProfile}
-                >
-                    {saving ? "Speichern…" : "Profil speichern"}
-                </button>
-                {#if saved}
-                    <span class="text-[13px] text-[var(--et-success-text)]">Gespeichert</span>
-                {/if}
-                {#if errorMsg}
-                    <span class="text-[13px] text-[var(--et-danger)]">{errorMsg}</span>
-                {/if}
-            </div>
         </section>
 
     {/if}
@@ -390,11 +383,26 @@
                         class="et-field"
                         type="number"
                         bind:value={profile.default_vat_rate}
+                        disabled={profile.small_business}
                         placeholder="19"
                     />
                 {#if numberErrors.default_vat_rate}
                         <span class="text-[12px] text-[var(--et-danger)]">{numberErrors.default_vat_rate}</span>
                     {/if}
+                </label>
+                <label class="flex items-start gap-3 col-span-2 min-h-11">
+                    <input type="checkbox" class="mt-1 w-5 h-5" bind:checked={profile.small_business} />
+                    <span class="flex flex-col">
+                        <span>Kleinunternehmer nach § 19 UStG</span>
+                        <span class="text-[12px] text-[var(--et-text-3)]">Neue Positionen ohne Umsatzsteuer; Rechnungen und Angebote tragen den Hinweis auf § 19.</span>
+                    </span>
+                </label>
+                <label class="flex items-start gap-3 col-span-2 min-h-11">
+                    <input type="checkbox" class="mt-1 w-5 h-5" bind:checked={profile.e_invoice} />
+                    <span class="flex flex-col">
+                        <span>E-Rechnung (ZUGFeRD) in das Rechnungs-PDF einbetten</span>
+                        <span class="text-[12px] text-[var(--et-text-3)]">Braucht vollständige Adressen und übliche Einheiten wie Stunde, Tag, Stück oder Pauschal.</span>
+                    </span>
                 </label>
                 <label class="flex flex-col gap-1">
                     <span class="et-label">Bankname</span>
@@ -424,21 +432,6 @@
                 </label>
             </div>
 
-            <div class="flex items-center gap-3">
-                <button
-                    class="et-btn et-btn-primary"
-                    disabled={saving}
-                    on:click={saveProfile}
-                >
-                    {saving ? "Speichern…" : "Speichern"}
-                </button>
-                {#if saved}
-                    <span class="text-[13px] text-[var(--et-success-text)]">Gespeichert</span>
-                {/if}
-                {#if errorMsg}
-                    <span class="text-[13px] text-[var(--et-danger)]">{errorMsg}</span>
-                {/if}
-            </div>
         </section>
 
         <section class="et-card p-5 flex flex-col gap-4">
@@ -515,21 +508,6 @@
                 </label>
             </div>
 
-            <div class="flex items-center gap-3">
-                <button
-                    class="et-btn et-btn-primary"
-                    disabled={saving}
-                    on:click={saveProfile}
-                >
-                    {saving ? "Speichern…" : "Speichern"}
-                </button>
-                {#if saved}
-                    <span class="text-[13px] text-[var(--et-success-text)]">Gespeichert</span>
-                {/if}
-                {#if errorMsg}
-                    <span class="text-[13px] text-[var(--et-danger)]">{errorMsg}</span>
-                {/if}
-            </div>
         </section>
 
     {/if}
@@ -567,25 +545,11 @@
                     {/if}
                 </label>
             </div>
-            <div class="flex items-center gap-3">
-                <button
-                    class="et-btn et-btn-primary"
-                    disabled={saving}
-                    on:click={saveProfile}
-                >
-                    {saving ? "Speichern…" : "Speichern"}
-                </button>
-                {#if saved}
-                    <span class="text-[13px] text-[var(--et-success-text)]">Gespeichert</span>
-                {/if}
-                {#if errorMsg}
-                    <span class="text-[13px] text-[var(--et-danger)]">{errorMsg}</span>
-                {/if}
-            </div>
         </section>
 
     {/if}
 
+        </div>
     {#if activeSection === "daten"}
         <SettingsDatenSection />
     {/if}

@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "./webspire-tokens.css";
-@import "./webspire-components.css";
 
 /*
  * ── Layer 1: Host Tokens ──────────────────────────────────────────────────
@@ -222,6 +221,9 @@ input, textarea, select {
   .et-btn-primary:hover:not(:disabled) { background: var(--et-accent-strong); border-color: var(--et-accent-strong); }
   .et-btn-accent { border-color: var(--et-accent); color: var(--et-accent-strong); }
   .et-btn-danger { color: var(--et-danger); }
+  /* Native modal: focus trap, inert page and Escape come from the browser. */
+  .et-dialog { width: 460px; max-width: calc(100vw - 32px); max-height: 80vh; margin: 20vh auto auto; padding: 0; overflow: auto; border: 1px solid var(--et-border); border-radius: 14px; background: var(--et-surface); color: var(--et-text); box-shadow: var(--et-shadow-overlay); }
+  .et-dialog::backdrop { background: rgba(28, 27, 25, 0.45); }
   .et-btn-sm { height: 36px; padding: 0 12px; font-size: 13px; font-weight: 500; border-radius: 8px; }
   .et-btn-md { height: 40px; padding: 0 14px; border-radius: var(--et-radius-md); }
   .et-btn-icon { width: 44px; padding: 0; }
@@ -240,6 +242,8 @@ input, textarea, select {
   .et-field-cell { height: 40px; padding: 0 10px; min-width: 0; }
   textarea.et-field { height: auto; padding: 12px; }
   .et-field:disabled { background: var(--et-surface-sunken); color: var(--et-text-3); }
+  /* Ein Beispiel in einem gesperrten Feld sähe aus wie ein Wert. */
+  .et-field:disabled::placeholder { color: transparent; }
   .et-label { font-size: 12px; font-weight: 600; color: var(--et-text-3); }
 
   .et-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--et-radius-sm); background: var(--et-track); color: var(--et-text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -284,51 +288,10 @@ input, textarea, select {
   --anim-duration: 0.4s;
   animation: fade-in-up var(--anim-duration) cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.animate-fade-in-down {
-  --anim-duration: 0.4s;
-  animation: fade-in-down var(--anim-duration) cubic-bezier(0.16, 1, 0.3, 1) both;
-}
 @keyframes fade-in     { from { opacity: 0; } }
 @keyframes fade-in-up  { from { opacity: 0; transform: translateY(0.75rem); } }
-@keyframes fade-in-down{ from { opacity: 0; transform: translateY(-0.75rem); } }
-
-/* ── WebSpire: animations/pulse-subtle ────────────────────────────────────── */
-.animate-pulse-subtle {
-  --pulse-duration: 2s;
-  --pulse-min-opacity: 0.5;
-  animation: subtle-pulse var(--pulse-duration) ease-in-out infinite;
-}
-@keyframes subtle-pulse {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: var(--pulse-min-opacity, 0.5); }
-}
-
-/* ── WebSpire: interactions/table-row-highlight ───────────────────────────── */
-.row-highlight {
-  --row-highlight-bg: color-mix(in srgb, currentColor 5%, transparent);
-  --row-highlight-border: color-mix(in srgb, currentColor 10%, transparent);
-  transition: background-color 150ms ease, box-shadow 150ms ease;
-}
-.row-highlight:hover,
-.row-highlight:focus-within,
-.row-highlight[data-active="true"] {
-  background-color: var(--row-highlight-bg);
-  box-shadow: inset 0 0 0 1px var(--row-highlight-border);
-}
-
-/* ── WebSpire: interactions/focus-within-panel ────────────────────────────── */
-.focus-within-panel {
-  --focus-within-accent: color-mix(in srgb, var(--color-accent, #3b82f6) 20%, transparent);
-  transition: box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.focus-within-panel:focus-within {
-  box-shadow: 0 0 0 2px var(--focus-within-accent);
-}
 
 @media (prefers-reduced-motion: reduce) {
   .stagger-children > * { animation: none; opacity: 1; }
-  .animate-fade-in, .animate-fade-in-up, .animate-fade-in-down { animation: none; }
-  .animate-pulse-subtle { animation: none; }
-  .row-highlight { transition-duration: 1ms; }
-  .focus-within-panel { transition: none; }
+  .animate-fade-in, .animate-fade-in-up { animation: none; }
 }

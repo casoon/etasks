@@ -10,6 +10,7 @@
     import { $tasks as tasksStore } from "../../stores/taskStore";
     import { $bridgeTimeEntries as timeEntriesStore, $bridgeInvoices as invoicesStore } from "../../stores/coreBridge";
     import { toast } from "../../stores/toastStore";
+    import { confirmAction } from "../../stores/confirmStore";
     import { today } from "../../domain/dateUtils";
     import { formatEuro } from "../../lib/invoiceMoney";
     import { clientStats, filterClients, textOnColor } from "../../lib/clientStats";
@@ -62,20 +63,25 @@
         addingClient = false;
     }
 
-    function handleDeleteClient() {
+    async function handleDeleteClient() {
         if (!selectedClient) return;
-        const clientProjectIds = new Set(projects.filter((p) => p.clientId === selectedClient!.id).map((p) => p.id));
+        const client = selectedClient;
+        const clientProjectIds = new Set(projects.filter((p) => p.clientId === client.id).map((p) => p.id));
         const taskCount = tasks.filter((t) => t.projectId && clientProjectIds.has(t.projectId)).length;
-        const invoiceCount = invoices.filter((i) => i.clientId === selectedClient!.id).length;
+        const invoiceCount = invoices.filter((i) => i.clientId === client.id).length;
         if (
-            confirm(
-                `Kunden "${selectedClient.name}" löschen?\n\nGelöscht werden ${clientProjectIds.size} Projekt(e) mit ${taskCount} Aufgabe(n), Rechnungspositionen, Zeiteinträgen und Terminen.` +
+            await confirmAction({
+                title: `Kunden „${client.name}“ löschen?`,
+                message:
+                    `Gelöscht werden ${clientProjectIds.size} Projekt(e) mit ${taskCount} Aufgabe(n), Rechnungspositionen, Zeiteinträgen und Terminen.` +
                     (invoiceCount
                         ? `\n${invoiceCount} Rechnung(en) bleiben erhalten und erscheinen unter „Ohne Kunde“.`
                         : ""),
-            )
+                confirmLabel: "Löschen",
+                danger: true,
+            })
         ) {
-            deleteClientCascade(selectedClient.id);
+            deleteClientCascade(client.id);
             selectedClientIdStore.set(null);
         }
     }

@@ -35,6 +35,10 @@ pub struct UserProfile {
     pub bank_name: Option<String>,
     pub bic: Option<String>,
     pub invoice_footer_text: Option<String>,
+    /// Kleinunternehmer (§ 19 UStG): invoices without VAT.
+    pub small_business: bool,
+    /// Embed ZUGFeRD data (EN 16931) into invoice PDFs.
+    pub e_invoice: bool,
     pub shutdown_time: Option<String>,
     pub break_interval_minutes: Option<u32>,
 }
@@ -72,6 +76,8 @@ impl Default for UserProfile {
             bank_name: None,
             bic: None,
             invoice_footer_text: None,
+            small_business: false,
+            e_invoice: false,
             shutdown_time: Some("17:00".into()),
             break_interval_minutes: Some(90),
         }

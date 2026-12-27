@@ -288,7 +288,7 @@
                     <div class="text-xs font-medium text-[var(--et-text-3)] uppercase tracking-wide">Schritt 1 von 2</div>
                     <h2 class="text-xl font-semibold text-[var(--et-text)]">Speicherorte festlegen</h2>
                     <p class="text-sm text-[var(--et-text-2)]">
-                        eTasks legt pro Testnutzer einen eigenen Arbeitsbereichsordner an. Darin liegen die SQLite-Datenbank und später auch Zusatzdateien wie Logos.
+                        eTasks legt für jeden Arbeitsbereich einen eigenen Ordner an. Darin liegen die Datenbank und Zusatzdateien wie Logos.
                     </p>
                 </div>
 
@@ -309,7 +309,7 @@
                         <div class="et-label">Arbeitsbereichsordner</div>
                         <label class="flex items-center gap-2 min-h-[44px] text-sm text-[var(--et-text-2)]">
                             <input type="radio" bind:group={workspaceLocation} value="documents" />
-                            <span>Dokumente <span class="text-[var(--et-text-3)]">(empfohlen für Testnutzer)</span></span>
+                            <span>Dokumente <span class="text-[var(--et-text-3)]">(empfohlen)</span></span>
                         </label>
                         {#if appPaths.documentsDir}
                             <p class="text-[12px] text-[var(--et-text-3)] ml-6 break-all">{appPaths.documentsDir}</p>

@@ -1,13 +1,13 @@
 <!-- @module:calendar -->
 <script lang="ts">
-  import { $todayBlocks as todayBlocksStore, moveBlock, dropTaskOnCalendar, removeBlock } from '../../stores/calendarStore';
-  import { $tasks as tasksStore, updateTask } from '../../stores/taskStore';
+  import { $todayBlocks as todayBlocksStore, moveBlock, removeBlock, scheduleTask } from '../../stores/calendarStore';
+  import { $tasks as tasksStore } from '../../stores/taskStore';
   import { $termine as termineStore, addTermin, updateTermin, removeTermin } from '../../stores/terminStore';
   import { $projects as projectsStore } from '../../stores/projectStore';
   import CalendarBlockComponent from '../widgets/CalendarBlock.svelte';
   import { getBlockTop, getBlockHeight, snapToGrid, dayHourRange } from '../../domain/calendarService';
   import { today } from '../../domain/dateUtils';
-  import type { CalendarBlock, Task, Termin, TerminType } from '../../domain/types';
+  import type { CalendarBlock, Termin, TerminType } from '../../domain/types';
   import { getTaskDragData, hasTaskDragData } from '../../lib/taskDrag';
 
   export let planningMode = false;
@@ -27,16 +27,6 @@
 
   let gridEl: HTMLDivElement;
   let scrollEl: HTMLDivElement;
-
-  function scheduleTask(task: { id: string; plannedDate?: string | null }, start: Date): void {
-    const scheduledStart = start.toISOString();
-    updateTask(task.id, {
-      plannedDate: activeDate,
-      scheduledStart,
-      scheduledEnd: null,
-    });
-    dropTaskOnCalendar({ ...task, plannedDate: activeDate } as Task, start);
-  }
 
   function getTimeFromY(y: number): Date {
     const date = new Date(`${activeDate}T00:00:00`);
@@ -62,15 +52,7 @@
     function onUp(ev: PointerEvent) {
       const rawY = ev.clientY - gridRect.top - offsetY;
       const clampedY = Math.max(0, Math.min(rawY, (DAY_END - DAY_START) * HOUR_HEIGHT));
-      const nextStart = getTimeFromY(clampedY);
-      moveBlock(block.id, nextStart);
-      if (block.taskId) {
-        updateTask(block.taskId, {
-          plannedDate: activeDate,
-          scheduledStart: nextStart.toISOString(),
-          scheduledEnd: null,
-        });
-      }
+      moveBlock(block, getTimeFromY(clampedY));
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
     }
@@ -89,7 +71,6 @@
   let ghostLabel = '';
   let hoverY: number | null = null;
   let hoverLabel = '';
-  let slotDropIso = '';
   let slotDropTop: number | null = null;
 
   function getYFromEvent(e: DragEvent): number {
@@ -106,7 +87,6 @@
     ghostY = y;
     const t = getTimeFromY(y);
     ghostLabel = t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    slotDropIso = t.toISOString();
     slotDropTop = getBlockTop(t, DAY_START, HOUR_HEIGHT);
   }
 
@@ -114,22 +94,18 @@
     ghostY = null;
     hoverY = null;
     hoverLabel = '';
-    slotDropIso = '';
     slotDropTop = null;
     const taskId = getTaskDragData(e.dataTransfer);
     if (!taskId) return;
     e.preventDefault();
-    const task = $tasksStore.find(t => t.id === taskId);
-    if (!task) return;
-    const start = getTimeFromY(getYFromEvent(e));
-    scheduleTask(task, start);
+    if (!$tasksStore.some(t => t.id === taskId)) return;
+    scheduleTask(taskId, getTimeFromY(getYFromEvent(e)), activeDate);
   }
 
   function onGridDragLeave(e: DragEvent) {
     // Only clear ghost if leaving the scroll container entirely
     if (scrollEl && !scrollEl.contains(e.relatedTarget as Node)) {
       ghostY = null;
-      slotDropIso = '';
       slotDropTop = null;
     }
   }
@@ -146,43 +122,6 @@
   function onGridMouseLeave() {
     hoverY = null;
     hoverLabel = '';
-  }
-
-  function onSlotDragOver(e: DragEvent, iso: string) {
-    if (!hasTaskDragData(e.dataTransfer)) return;
-    e.preventDefault();
-    e.dataTransfer!.dropEffect = 'move';
-    const start = snapToGrid(new Date(iso));
-    const top = getBlockTop(start, DAY_START, HOUR_HEIGHT);
-    ghostY = top;
-    ghostLabel = start.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    slotDropIso = start.toISOString();
-    slotDropTop = top;
-  }
-
-  function onSlotDrop(e: DragEvent, iso: string) {
-    if (!hasTaskDragData(e.dataTransfer)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const taskId = getTaskDragData(e.dataTransfer);
-    const task = $tasksStore.find(t => t.id === taskId);
-    ghostY = null;
-    slotDropIso = '';
-    slotDropTop = null;
-    hoverY = null;
-    hoverLabel = '';
-    if (!task) return;
-    scheduleTask(task, snapToGrid(new Date(iso)));
-  }
-
-  function handleBlockRemove(block: CalendarBlock) {
-    removeBlock(block.id);
-    if (block.taskId) {
-      updateTask(block.taskId, {
-        scheduledStart: null,
-        scheduledEnd: null,
-      });
-    }
   }
 
   // ── Termine ────────────────────────────────────────────────────────────────
@@ -329,9 +268,13 @@
     </form>
   {/if}
 
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
+  <!-- Scrollable, so it has to be reachable with the keyboard -->
+  <!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-noninteractive-element-interactions -->
   <div
     class="flex-1 overflow-y-auto"
+    role="region"
+    aria-label="Stundenraster"
+    tabindex="0"
     bind:this={scrollEl}
     on:dragover={onGridDragOver}
     on:drop={onGridDrop}
@@ -348,17 +291,6 @@
         <div class="relative flex items-start border-t border-border-subtle" style="height:{HOUR_HEIGHT}px">
           <span class="text-[12px] w-10 pt-1 flex-shrink-0 select-none" style="color:var(--et-text-3)">{String(hour).padStart(2, '0')}:00</span>
           <div class="flex-1 h-px bg-border-subtle mt-[10px]" />
-          {#each [0, 15, 30, 45] as min (min)}
-            {@const d = new Date()}
-            {@const _ = d.setHours(hour, min, 0, 0)}
-            <div
-              class="absolute left-10 right-0 z-[1] transition-colors {slotDropIso === snapToGrid(new Date(d)).toISOString() ? 'bg-accent/10' : ''}"
-              data-time-slot={d.toISOString()}
-              style="top:{(min / 60) * HOUR_HEIGHT}px; height:{HOUR_HEIGHT / 4}px"
-              on:dragover={(e) => onSlotDragOver(e, d.toISOString())}
-              on:drop={(e) => onSlotDrop(e, d.toISOString())}
-            />
-          {/each}
         </div>
       {/each}
 
@@ -415,7 +347,7 @@
           top={getBlockTop(start, DAY_START, HOUR_HEIGHT)}
           height={getBlockHeight(start, end, HOUR_HEIGHT)}
           onMoveStart={handleMoveStart}
-          onRemove={handleBlockRemove}
+          onRemove={removeBlock}
         />
       {/each}
 

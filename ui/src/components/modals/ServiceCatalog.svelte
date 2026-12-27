@@ -1,6 +1,7 @@
 <!-- @module:billing -->
 <script lang="ts">
   import { $services as servicesStore, addService, updateService, removeService } from '../../stores/serviceStore';
+  import { confirmAction } from '../../stores/confirmStore';
   import { formatEuro, isValidUnitPrice, isValidVatRate } from '../../lib/invoiceMoney';
   import type { ServiceItem } from '../../domain/types';
   import type { ServiceDraft } from '../../lib/serviceDraft';
@@ -64,8 +65,14 @@
     editingId = null;
   }
 
-  function remove(s: ServiceItem) {
-    if (confirm(`Leistung "${s.name}" löschen? Bereits erstellte Rechnungen bleiben unverändert.`)) {
+  async function remove(s: ServiceItem) {
+    const confirmed = await confirmAction({
+      title: `Leistung „${s.name}“ löschen?`,
+      message: 'Bereits erstellte Rechnungen bleiben unverändert.',
+      confirmLabel: 'Löschen',
+      danger: true,
+    });
+    if (confirmed) {
       removeService(s.id);
       if (editingId === s.id) editingId = null;
     }

@@ -7,6 +7,8 @@ import { isTauriAvailable } from "./platform";
 import { generateOffer, type OfferData } from "./offerService";
 import { commitOfferCounter, peekOfferNumber } from "./invoiceNumber";
 import { calcInvoiceTotals, formatCents, lineTotalCents } from "./invoiceMoney";
+import { splitClientAddress } from "./clientAddress";
+import { SMALL_BUSINESS_NOTE, defaultVatRate } from "./vat";
 
 export interface ProjectOfferInput {
     project: Project;
@@ -15,31 +17,6 @@ export interface ProjectOfferInput {
     links: readonly BillingItemTask[];
     tasks: readonly Task[];
     config: AppConfig;
-}
-
-/** Splits a one-line client address („Straße 1, 12345 Ort“) into the PDF address fields. */
-export function splitClientAddress(address?: string) {
-    const fallback = {
-        street: "",
-        house_number: "",
-        postal_code: "",
-        city: "",
-        country: "Deutschland",
-    };
-    if (!address?.trim()) return fallback;
-    const [firstLine, secondLine = ""] = address
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean);
-    const streetMatch = firstLine.match(/^(.*?)(?:\s+(\d+[a-zA-Z/-]*))?$/);
-    const locationMatch = secondLine.match(/^(\d{4,5})\s+(.+)$/);
-    return {
-        street: streetMatch?.[1]?.trim() ?? firstLine,
-        house_number: streetMatch?.[2]?.trim() ?? "",
-        postal_code: locationMatch?.[1] ?? "",
-        city: locationMatch?.[2]?.trim() ?? secondLine,
-        country: "Deutschland",
-    };
 }
 
 /**
@@ -146,7 +123,7 @@ export async function exportProjectOffer(input: ProjectOfferInput): Promise<stri
     });
 
     // Angebotspositionen haben keinen eigenen MwSt.-Satz: Profil-Standard, sonst 19 %.
-    const vatRate = profile.default_vat_rate ?? 19;
+    const vatRate = defaultVatRate(profile);
     const offerTotals = calcInvoiceTotals(
         offerItems.map((item) => ({
             unitPrice: Number(item.total.amount),
@@ -188,7 +165,7 @@ export async function exportProjectOffer(input: ProjectOfferInput): Promise<stri
         items: offerItems,
         totals: {
             subtotal: money(offerTotals.nettoCents),
-            vat_breakdown: offerTotals.vatEntries.map((entry) => ({
+            vat_breakdown: (profile.small_business ? [] : offerTotals.vatEntries).map((entry) => ({
                 rate: { percentage: entry.rate },
                 base: money(entry.baseCents),
                 amount: money(entry.amountCents),
@@ -196,7 +173,9 @@ export async function exportProjectOffer(input: ProjectOfferInput): Promise<stri
             total: money(offerTotals.totalCents),
         },
         terms: {
-            validity: `Dieses Angebot ist gültig bis ${validUntil.toLocaleDateString("de-DE")}`,
+            validity:
+                `Dieses Angebot ist gültig bis ${validUntil.toLocaleDateString("de-DE")}` +
+                (profile.small_business ? `. ${SMALL_BUSINESS_NOTE}` : ""),
             payment_terms: profile.offer_payment_terms?.trim() || undefined,
             delivery_terms:
                 profile.offer_delivery_terms?.trim() || undefined,

@@ -4,7 +4,7 @@ import { formatHm, formatTime, getWeekStart } from '../domain/dateUtils';
 import { trackedSecondsOn } from './dayStats';
 import { dayBars, weekDayKeys } from './weekStats';
 import { deadlineLabel, deadlineState, projectStats, type DeadlineState } from './projectStats';
-import { displayStatus, invoiceGrossCents, type InvoiceDisplayStatus } from './invoiceStatus';
+import { displayStatus, invoiceGrossCents, matchesFilter, type InvoiceDisplayStatus } from './invoiceStatus';
 
 export interface OverviewTile {
   value: string;
@@ -159,9 +159,9 @@ export function openInvoiceRows(
   todayKey: string,
   limit = 5,
 ): OpenInvoiceRow[] {
-  const order: Record<InvoiceDisplayStatus, number> = { overdue: 0, sent: 1, draft: 2, paid: 3 };
+  const order: Record<InvoiceDisplayStatus, number> = { overdue: 0, sent: 1, draft: 2, paid: 3, cancelled: 3, cancellation: 3 };
   return invoices
-    .filter((i) => i.status !== 'paid')
+    .filter((i) => matchesFilter(i, 'open'))
     .map((i) => ({ invoice: i, status: displayStatus(i, todayKey) }))
     .sort((a, b) => order[a.status] - order[b.status] || b.invoice.date.localeCompare(a.invoice.date))
     .slice(0, limit)

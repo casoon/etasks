@@ -15,13 +15,13 @@ vi.mock('../stores/coreBridge', () => ({
   $bridgeInvoices: { set: () => {}, get: () => [] },
 }));
 
-import { $tasks, updateTask } from '../stores/taskStore';
-import { $blocks } from '../stores/calendarStore';
+import { $activeDate, $tasks, updateTask } from '../stores/taskStore';
+import { $blocks, $todayBlocks, initBlocks, moveBlock, removeBlock, scheduleTask } from '../stores/calendarStore';
 import { $timeEntries } from '../stores/timerStore';
 import { $billingItems, $billingItemTasks, $unlockedBillingItemIds } from '../stores/billingStore';
 import { $termine } from '../stores/terminStore';
 import { $clients, $projects } from '../stores/projectStore';
-import { deleteClientCascade, deleteProjectCascade, deleteTaskCascade, moveTaskToPool, postponeTask, removeOrphanedBlocks } from './taskActions';
+import { deleteClientCascade, deleteProjectCascade, deleteTaskCascade, moveTaskToPool, postponeTask } from './taskActions';
 
 const now = '2026-03-10T10:00:00.000Z';
 const task = (id: string, projectId: string, status = 'todo') =>
@@ -83,17 +83,28 @@ describe('deleteClientCascade', () => {
   });
 });
 
-describe('removeOrphanedBlocks', () => {
-  it('removes blocks of missing or unscheduled tasks and keeps the rest', () => {
-    seed($tasks, 'tasks', [
-      { ...(task('t1', 'p1') as object), scheduledStart: '2026-03-10T09:00:00.000Z' } as never,
-      task('t2', 'p1'),
-    ]);
-    const block = (id: string, taskId?: string) =>
-      ({ id, taskId, start: now, end: now, date: '2026-03-10' }) as never;
-    seed($blocks, 'blocks', [block('b1', 't1'), block('b2', 't2'), block('b3', 'gone'), block('b4')]);
-    removeOrphanedBlocks();
-    expect($blocks.get().map((b) => b.id)).toEqual(['b1', 'b4']);
+describe('calendar blocks', () => {
+  const task1 = () => $tasks.get().find((t) => t.id === 't1')!;
+
+  it('shows the slot of a task with its current estimate, moves and removes it in the task', () => {
+    $activeDate.set('2026-03-10');
+    scheduleTask('t1', new Date('2026-03-10T09:00:00.000Z'), '2026-03-10');
+    updateTask('t1', { estimatedMinutes: 90 });
+    const [block] = $todayBlocks.get();
+    expect(block.end).toBe('2026-03-10T10:30:00.000Z');
+    moveBlock(block, new Date('2026-03-10T11:00:00.000Z'));
+    expect(task1().scheduledStart).toBe('2026-03-10T11:00:00.000Z');
+    removeBlock($todayBlocks.get()[0]);
+    expect(task1().scheduledStart).toBeNull();
+    expect(task1().plannedDate).toBe('2026-03-10');
+    expect($todayBlocks.get()).toEqual([]);
+  });
+
+  it('drops stored copies of task slots on load and keeps blocks without a task', () => {
+    const block = (id: string, taskId?: string) => ({ id, taskId, start: now, end: now, date: '2026-03-10' }) as never;
+    seed($blocks, 'blocks', [block('b1', 't1'), block('b2')]);
+    initBlocks();
+    expect($blocks.get().map((b) => b.id)).toEqual(['b2']);
   });
 });
 
@@ -118,32 +129,25 @@ describe('moveTaskToPool / postponeTask', () => {
       } as never,
       { ...(task('t2', 'p1') as object), plannedDate: '2026-03-10', priorityRank: 2 } as never,
     ]);
-  const block = (id: string, taskId: string) =>
-    ({ id, taskId, start: now, end: now, date: '2026-03-10' }) as never;
-
-  it('moves the task to the pool: no date, no slot, no Top-3 rank, no calendar block', () => {
+  it('moves the task to the pool: no date, no slot, no Top-3 rank', () => {
     planned();
-    seed($blocks, 'blocks', [block('b1', 't1'), block('b2', 't2')]);
     moveTaskToPool('t1');
     const t1 = $tasks.get().find((t) => t.id === 't1')!;
     expect(t1.plannedDate).toBeNull();
     expect(t1.scheduledStart).toBeNull();
     expect(t1.scheduledEnd).toBeNull();
     expect(t1.priorityRank).toBeNull();
-    expect($blocks.get().map((b) => b.id)).toEqual(['b2']);
     const t2 = $tasks.get().find((t) => t.id === 't2')!;
     expect(t2.plannedDate).toBe('2026-03-10');
     expect(t2.priorityRank).toBe(2);
   });
 
-  it('postpones to the given day and clears slot, rank and block', () => {
+  it('postpones to the given day and clears slot and rank', () => {
     planned();
-    seed($blocks, 'blocks', [block('b1', 't1')]);
     postponeTask('t1', '2026-03-11');
     const t1 = $tasks.get().find((t) => t.id === 't1')!;
     expect(t1.plannedDate).toBe('2026-03-11');
     expect(t1.scheduledStart).toBeNull();
     expect(t1.priorityRank).toBeNull();
-    expect($blocks.get()).toEqual([]);
   });
 });

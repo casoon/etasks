@@ -1,6 +1,5 @@
 <!-- @core -->
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { $todayTasks as todayTasksStore, $completionRate as completionRateStore, addTask } from '../../stores/taskStore';
   import { $projects as projectsStore } from '../../stores/projectStore';
   import TaskCard from './TaskCard.svelte';
@@ -32,25 +31,22 @@
   $: activeProjects = projects.filter(p => p.status === 'active');
 </script>
 
-<div class="flex flex-col border-r border-border overflow-hidden min-w-0" use:pageReveal={{ delay: 0.08 }}>
-  <div class="flex items-center gap-2 px-4 pt-4 pb-3 flex-shrink-0">
-    <h2 class="text-[11px] font-bold uppercase tracking-[0.07em] text-muted whitespace-nowrap overflow-hidden text-ellipsis">Aufgaben</h2>
-    <span class="text-[11px] text-muted bg-bg px-[7px] py-[1px] rounded-[10px] flex-shrink-0">{tasks.length}</span>
+<section class="et-card flex flex-col overflow-hidden min-w-0" aria-label="Aufgaben" use:pageReveal={{ delay: 0.08 }}>
+  <div class="flex items-center gap-2.5 px-4 pt-3.5 pb-2.5">
+    <h2 class="et-h2 flex-1">Aufgaben</h2>
+    <span class="text-[12px]" style="color:var(--et-text-3)">{completionRate} % erledigt</span>
+  </div>
+  <div class="h-[6px] mx-4 mb-3 rounded-[3px] overflow-hidden" style="background:var(--et-track)" aria-hidden="true">
+    <div class="h-full rounded-[3px] transition-[width] duration-[400ms]" style="width:{completionRate}%;background:var(--et-success)" />
   </div>
 
-  <div class="h-[3px] bg-border mx-4 mb-3 rounded-sm overflow-hidden flex-shrink-0" title="{completionRate}% erledigt">
-    <div class="h-full bg-success rounded-sm transition-[width] duration-[400ms]" style="width:{completionRate}%" />
-  </div>
-
-  <div class="flex-1 overflow-y-auto px-2 flex flex-col gap-[1px] stagger-children" use:staggerReveal>
-    {#if tasks.length === 0}
-      <EmptyState
-        title="Noch nichts für heute"
-        description="Füge eine Aufgabe hinzu oder ziehe sie aus dem Backlog"
-        actionLabel="Aufgabe hinzufügen"
-        onAction={() => showInput = true}
-      />
-    {/if}
+  {#if tasks.length === 0}
+    <EmptyState
+      title="Noch nichts für heute"
+      description="Füge eine Aufgabe hinzu oder wähle sie im Schritt Planen aus dem Pool."
+    />
+  {/if}
+  <div class="flex flex-col stagger-children" use:staggerReveal>
     {#each tasks as task (task.id)}
       <div data-motion-item>
         <TaskCard {task} />
@@ -59,45 +55,41 @@
   </div>
 
   {#if showInput}
-    <form class="px-3 py-3 flex flex-col gap-2 flex-shrink-0 border-t border-border-subtle focus-within-panel rounded-b-none" on:submit={handleAdd}>
+    <form class="et-row px-4 py-3 flex flex-col gap-2" on:submit={handleAdd}>
       <input
         bind:this={inputEl}
-        class="w-full px-3 py-2 border border-border rounded-lg text-[13px] outline-none bg-bg focus:border-accent focus:bg-surface"
+        class="et-field"
         bind:value={inputValue}
-        placeholder="Neue Aufgabe..."
+        aria-label="Titel der neuen Aufgabe"
+        placeholder="Was steht an?"
         on:keydown={(e) => { if (e.key === 'Escape') showInput = false; }}
       />
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex gap-2 flex-wrap min-w-0">
-          <select class="border border-border rounded-md px-2 py-[2px] text-[12px] bg-bg outline-none max-w-[120px]" bind:value={duration}>
-            <option value={15}>15 min</option>
-            <option value={30}>30 min</option>
-            <option value={45}>45 min</option>
-            <option value={60}>1 h</option>
-            <option value={90}>1,5 h</option>
-            <option value={120}>2 h</option>
+      <div class="flex items-center gap-2 flex-wrap">
+        <select class="et-field w-auto" aria-label="Geschätzte Dauer" bind:value={duration}>
+          <option value={15}>15 min</option>
+          <option value={30}>30 min</option>
+          <option value={45}>45 min</option>
+          <option value={60}>1 h</option>
+          <option value={90}>1,5 h</option>
+          <option value={120}>2 h</option>
+        </select>
+        {#if activeProjects.length > 0}
+          <select class="et-field w-auto max-w-[200px]" aria-label="Projekt" bind:value={selectedProjectId}>
+            <option value="">Kein Projekt</option>
+            {#each activeProjects as p (p.id)}
+              <option value={p.id}>{p.name}</option>
+            {/each}
           </select>
-          {#if activeProjects.length > 0}
-            <select class="border border-border rounded-md px-2 py-[2px] text-[12px] bg-bg outline-none max-w-[120px]" bind:value={selectedProjectId}>
-              <option value="">Kein Projekt</option>
-              {#each activeProjects as p (p.id)}
-                <option value={p.id}>{p.name}</option>
-              {/each}
-            </select>
-          {/if}
-        </div>
-        <div class="flex gap-2 flex-shrink-0">
-          <button type="button" class="px-3 py-1 text-secondary rounded-lg text-[13px] hover:bg-gray-100 transition-colors whitespace-nowrap" on:click={() => showInput = false}>✕</button>
-          <button type="submit" class="px-3 py-1 bg-accent text-white rounded-lg text-[13px] font-medium hover:bg-blue-600 transition-colors whitespace-nowrap">Hinzufügen</button>
-        </div>
+        {/if}
+        <span class="flex-1"></span>
+        <button type="button" class="et-btn" on:click={() => showInput = false}>Abbrechen</button>
+        <button type="submit" class="et-btn et-btn-primary" disabled={!inputValue.trim()}>Hinzufügen</button>
       </div>
     </form>
   {:else}
-    <button
-      class="flex items-center gap-2 px-4 py-3 text-muted text-[13px] transition-colors hover:text-primary flex-shrink-0"
-      on:click={() => showInput = true}
-    >
-      <span>+</span> Aufgabe hinzufügen
+    <button class="et-row flex items-center gap-2 min-h-[52px] px-4 text-left font-semibold" style="color:var(--et-accent)" on:click={() => showInput = true}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      Aufgabe hinzufügen
     </button>
   {/if}
-</div>
+</section>

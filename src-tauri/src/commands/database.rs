@@ -6,7 +6,7 @@ use crate::state::DbState;
 /// Schema-Migrationen in Reihenfolge. Eintrag `i` hebt `user_version` von `i` auf `i + 1`.
 /// Neue Schemaänderungen kommen als weiterer Eintrag ans Ende; bestehende Einträge bleiben stehen.
 /// Jede Migration muss idempotent sein (Datenbanken ohne `user_version` laufen ab Eintrag 0).
-const MIGRATIONS: &[&str] = &[SCHEMA_V1];
+const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2];
 
 fn run_migrations(conn: &mut rusqlite::Connection, migrations: &[&str]) -> Result<(), String> {
     let current: usize = conn
@@ -165,6 +165,28 @@ const SCHEMA_V1: &str =
         CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
         ";
 
+/// Appointments and week plans move from their kv lists into tables of their own.
+const SCHEMA_V2: &str = "
+        CREATE TABLE IF NOT EXISTS termine (
+            id   TEXT PRIMARY KEY NOT NULL,
+            data TEXT NOT NULL,
+            date TEXT
+        );
+        CREATE TABLE IF NOT EXISTS week_plans (
+            week_start TEXT PRIMARY KEY NOT NULL,
+            data       TEXT NOT NULL
+        );
+        INSERT OR IGNORE INTO termine (id, data, date)
+            SELECT json_extract(item.value, '$.id'), item.value, json_extract(item.value, '$.date')
+            FROM kv, json_each(CASE WHEN json_valid(kv.value) THEN kv.value ELSE '[]' END) AS item
+            WHERE kv.key = 'etasks:termine';
+        INSERT OR IGNORE INTO week_plans (week_start, data)
+            SELECT json_extract(item.value, '$.weekStart'), item.value
+            FROM kv, json_each(CASE WHEN json_valid(kv.value) THEN kv.value ELSE '[]' END) AS item
+            WHERE kv.key = 'etasks:weekPlans';
+        DELETE FROM kv WHERE key IN ('etasks:termine', 'etasks:weekPlans') AND json_valid(value);
+        ";
+
 #[tauri::command]
 pub fn db_open(app: tauri::AppHandle, state: State<DbState>, path: String) -> Result<(), String> {
     crate::commands::config::ensure_db_open_allowed(&app, &path)?;
@@ -312,8 +334,42 @@ mod tests {
 
         init_schema(&mut conn).unwrap();
         init_schema(&mut conn).unwrap();
-        assert_eq!(user_version(&conn), 1);
+        assert_eq!(user_version(&conn), MIGRATIONS.len() as i64);
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn termine_and_week_plans_move_from_kv_into_their_tables() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..1]).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO kv (key, value) VALUES
+                 ('etasks:termine', '[{"id":"a","date":"2026-11-12","title":"Müller"},{"id":"b","date":"2026-11-13"}]'),
+                 ('etasks:weekPlans', '[{"weekStart":"2026-11-09","focusProjectIds":["p"]}]'),
+                 ('etasks:exportMeta', '{}');"#,
+        )
+        .unwrap();
+        run_migrations(&mut conn, MIGRATIONS).unwrap();
+
+        let (data, date): (String, String) = conn
+            .query_row("SELECT data, date FROM termine WHERE id = 'a'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(data, r#"{"id":"a","date":"2026-11-12","title":"Müller"}"#);
+        assert_eq!(date, "2026-11-12");
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM termine"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM week_plans WHERE week_start = '2026-11-09'"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM kv"), 1);
+    }
+
+    #[test]
+    fn unreadable_kv_lists_do_not_block_opening_and_stay_in_place() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, &MIGRATIONS[..1]).unwrap();
+        conn.execute("INSERT INTO kv (key, value) VALUES ('etasks:termine', 'kaputt')", []).unwrap();
+        run_migrations(&mut conn, MIGRATIONS).unwrap();
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM kv", [], |r| r.get(0)).unwrap();
         assert_eq!(count, 1);
     }
 

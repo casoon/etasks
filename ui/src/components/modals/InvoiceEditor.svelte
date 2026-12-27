@@ -13,7 +13,9 @@
     import { calcInvoiceTotals } from "../../lib/invoiceMoney";
     import { isInvoiceNumberTaken } from "../../lib/invoiceNumber";
     import { buildInvoiceChecks, type CheckFix } from "../../lib/invoiceChecklist";
-    import { displayStatus, invoiceStep } from "../../lib/invoiceStatus";
+    import { displayStatus, invoiceStep, isContentLocked, sendBlockedReason } from "../../lib/invoiceStatus";
+    import { withoutSources, type BilledReferences } from "../../lib/invoiceImport";
+    import { defaultVatRate } from "../../lib/vat";
     import { today } from "../../domain/dateUtils";
     import { $selectedClientId as selectedClientIdStore } from "../../stores/projectStore";
     import { $navItem as navItemStore } from "../../stores/uiStore";
@@ -32,6 +34,7 @@
             default_vat_rate?: number;
             invoice_number_prefix?: string;
             hourly_rate?: number;
+            small_business?: boolean;
         };
     } | null = null;
     export let missingProfileFields: string[] = [];
@@ -40,7 +43,12 @@
     export let timeEntries: readonly TimeEntry[] = [];
     export let termine: readonly Termin[] = [];
     export let blockedTaskIds: Set<string> = new Set();
+    export let billed: BilledReferences;
     export let otherInvoiceNumbers: string[] = [];
+    /** Die stornierte Rechnung, wenn diese hier eine Stornorechnung ist. */
+    export let original: Invoice | undefined = undefined;
+    /** Die Stornorechnung zu dieser Rechnung. */
+    export let cancellation: Invoice | undefined = undefined;
     export let pdfAvailable = false;
     export let pdfBusy = false;
     export let onBack: () => void;
@@ -50,6 +58,8 @@
     export let onDelete: () => void;
     export let onGeneratePdf: () => void | Promise<void>;
     export let onSetStatus: (status: InvoiceStatus) => void;
+    export let onCancel: () => void;
+    export let onOpenInvoice: (invoiceId: string) => void;
 
     let lines: InvoiceLines;
 
@@ -60,9 +70,17 @@
         : isInvoiceNumberTaken(invoice.invoiceNumber, otherInvoiceNumbers)
           ? "Diese Rechnungsnummer ist bereits vergeben."
           : "";
-    $: checks = buildInvoiceChecks({ invoice, client, numberProblem, missingProfileFields });
+    $: checks = buildInvoiceChecks({
+        invoice,
+        client,
+        numberProblem,
+        missingProfileFields,
+        smallBusiness: appConfig?.profile?.small_business,
+    });
+    $: locked = invoice.status !== "draft";
+    $: sendBlocked = sendBlockedReason(invoice, checks, pdfAvailable);
     $: step = invoiceStep(invoice, checks.every((c) => c.ok));
-    $: steps = ["Daten prüfen", "PDF erzeugen", "Als gesendet markieren", "Bezahlt"];
+    $: steps = ["Daten prüfen", "PDF erzeugen", "Als gesendet markieren", ...(invoice.cancels ? [] : ["Bezahlt"])];
 
     function handleClientChange(clientId: string) {
         const next = clients.find((entry) => entry.id === clientId);
@@ -70,8 +88,8 @@
         onUpdate({
             clientId,
             customerNumber: next?.customerNumber ?? "",
-            // Aufgaben gehören zum bisherigen Kunden und würden sonst auf der neuen Rechnung hängen bleiben.
-            lineItems: invoice.lineItems.map((li) => ({ ...li, taskIds: [] })),
+            // Aufgaben und Zeiten gehören zum bisherigen Kunden und würden sonst auf der neuen Rechnung hängen bleiben.
+            lineItems: invoice.lineItems.map(withoutSources),
         });
     }
 
@@ -81,8 +99,10 @@
             navItemStore.set("clients");
         } else if (target === "profile") {
             navItemStore.set("settings");
+        } else if (target === "vat") {
+            onUpdate({ lineItems: invoice.lineItems.map((li) => ({ ...li, vatRate: 0 })) });
         } else {
-            const id = { client: "inv-client", number: "inv-number", positions: "inv-add-free" }[target];
+            const id = { client: "inv-client", number: "inv-number", period: "inv-period", positions: "inv-add-free" }[target];
             const el = document.getElementById(id);
             el?.scrollIntoView({ block: "center" });
             el?.focus();
@@ -106,12 +126,17 @@
         <header class="flex flex-wrap items-center gap-x-5 gap-y-3">
             <h1 class="text-[24px] font-bold tracking-[-0.01em]">{invoice.invoiceNumber || "Ohne Nummer"}</h1>
             <InvoiceStatusBadge status={displayStatus(invoice, today())} />
+            {#if original}
+                <button class="min-h-11 text-[13px] font-semibold" style="color:var(--et-accent)" on:click={() => onOpenInvoice(original.id)}>Storno zu {original.invoiceNumber} →</button>
+            {:else if cancellation}
+                <button class="min-h-11 text-[13px] font-semibold" style="color:var(--et-accent)" on:click={() => onOpenInvoice(cancellation.id)}>Stornorechnung {cancellation.invoiceNumber} →</button>
+            {/if}
             <span class="flex-1"></span>
-            <ol aria-label="Ablauf" class="flex flex-wrap items-center gap-2 m-0 p-0 list-none text-[13px]">
+            {#if invoice.status !== "cancelled"}<ol aria-label="Ablauf" class="flex flex-wrap items-center gap-2 m-0 p-0 list-none text-[13px]">
                 {#each steps as label, i (label)}
                     {#if i > 0}<li aria-hidden="true" class="w-6 h-px" style="background:var(--et-border-control)"></li>{/if}
                     <li class="flex items-center gap-2" style="font-weight:{step === i + 1 ? 600 : 400};color:{step === i + 1 ? 'inherit' : 'var(--et-text-2)'}" aria-current={step === i + 1 ? "step" : undefined}>
-                        {#if step > i + 1}
+                        {#if step > i + 1 && (i !== 1 || invoice.pdfPath)}
                             <span class="w-[22px] h-[22px] rounded-full flex items-center justify-center" style="background:var(--et-success);color:#fff">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
                             </span>
@@ -122,7 +147,7 @@
                         {label}
                     </li>
                 {/each}
-            </ol>
+            </ol>{/if}
         </header>
 
         <div class="flex flex-wrap items-start gap-5">
@@ -132,6 +157,7 @@
                     {clients}
                     numberPrefix={appConfig?.profile?.invoice_number_prefix?.trim() || "RE-"}
                     {numberProblem}
+                    {locked}
                     {onUpdate}
                     onClientChange={handleClientChange}
                 />
@@ -142,13 +168,16 @@
                     {services}
                     {tasks}
                     {projects}
-                    defaultVatRate={appConfig?.profile?.default_vat_rate ?? 19}
+                    defaultVatRate={defaultVatRate(appConfig?.profile)}
+                    smallBusiness={appConfig?.profile?.small_business}
                     profileHourlyRate={appConfig?.profile?.hourly_rate}
                     {billingItems}
                     {unlockedBillingItemIds}
                     {timeEntries}
                     {termine}
                     {blockedTaskIds}
+                    {billed}
+                    locked={isContentLocked(invoice)}
                     {onUpdate}
                 />
             </div>
@@ -156,12 +185,14 @@
                 {invoice}
                 {totals}
                 {checks}
-                {numberProblem}
+                sendBlockedReason={sendBlocked}
+                {cancellation}
                 {pdfAvailable}
                 {pdfBusy}
                 {onGeneratePdf}
                 {onSetStatus}
                 {onDelete}
+                {onCancel}
                 onFix={fix}
             />
         </div>

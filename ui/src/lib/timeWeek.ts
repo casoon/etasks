@@ -1,6 +1,6 @@
 // @module:time-tracking
 import type { Project, Task, TimeEntry } from '../domain/types';
-import { entrySeconds, toDateKeyFromIso } from '../domain/dateUtils';
+import { entrySeconds, formatTime, toDateKeyFromIso } from '../domain/dateUtils';
 import { entryTrackedSeconds } from './dayStats';
 import { csvEscape } from './csv';
 
@@ -50,11 +50,6 @@ export function groupByDay(entries: readonly TimeEntry[]): DayGroup[] {
     }));
 }
 
-const hhmm = (iso: string) => {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
 /** CSV (semicolon, UTF-8 BOM) of time entries, oldest first; a running entry counts up to `nowMs`. */
 export function timeEntriesCsv(
   entries: readonly TimeEntry[],
@@ -70,8 +65,8 @@ export function timeEntriesCsv(
     const project = projects.find((p) => p.id === entryProjectId(e, tasks));
     rows.push([
       toDateKeyFromIso(e.startAt) ?? '',
-      hhmm(e.startAt),
-      e.endAt ? hhmm(e.endAt) : '',
+      formatTime(e.startAt),
+      e.endAt ? formatTime(e.endAt) : '',
       Math.round(seconds / 60),
       (Math.round((seconds / 3600) * 100) / 100).toString().replace('.', ','),
       tasks.find((t) => t.id === e.taskId)?.title ?? '',

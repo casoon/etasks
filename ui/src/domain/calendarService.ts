@@ -1,20 +1,17 @@
 // @module:calendar
 import type { CalendarBlock, Task } from './types';
 
+/** The slot of a scheduled task as a block; it has no id of its own, so it uses the task's. */
 export function createBlockFromTask(task: Task, start: Date): CalendarBlock {
   const end = new Date(start.getTime() + (task.estimatedMinutes ?? 30) * 60 * 1000);
   return {
-    id: crypto.randomUUID(),
+    id: task.id,
     taskId: task.id,
     title: task.title,
     start: start.toISOString(),
     end: end.toISOString(),
     date: task.plannedDate ?? '',
   };
-}
-
-export function resizeBlock(block: CalendarBlock, newEnd: Date): CalendarBlock {
-  return { ...block, end: newEnd.toISOString() };
 }
 
 export function moveBlock(block: CalendarBlock, newStart: Date): CalendarBlock {
@@ -40,6 +37,7 @@ export function getBlockHeight(start: Date, end: Date, hourHeight: number): numb
   const durationMinutes = (end.getTime() - start.getTime()) / 60000;
   return (durationMinutes / 60) * hourHeight;
 }
+
 /**
  * Hour range of a day grid: the default range, widened so that every appointment
  * (HH:MM start, duration in minutes) lies inside it.

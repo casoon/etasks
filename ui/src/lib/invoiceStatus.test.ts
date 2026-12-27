@@ -3,33 +3,43 @@ import {
   displayStatus,
   dueLabel,
   filterInvoices,
+  invoiceGrossCents,
   invoiceStep,
+  isContentLocked,
   matchesFilter,
-  needsRevertConfirmation,
   openSummary,
-  statusBlockedReason,
+  sendBlockedReason,
 } from "./invoiceStatus";
 
-const line = {} as never;
+const ok = [{ ok: true, text: "gut" }];
 
-describe("statusBlockedReason", () => {
-  it("blocks sent and paid without client or items", () => {
-    expect(statusBlockedReason({ clientId: "", lineItems: [line] }, "paid")).toMatch(/Kunden/);
-    expect(statusBlockedReason({ clientId: "c", lineItems: [] }, "sent")).toMatch(/Position/);
-    expect(statusBlockedReason({ clientId: "", lineItems: [] }, "paid")).not.toBe("");
+describe("sendBlockedReason", () => {
+  it("names the first open check", () => {
+    expect(sendBlockedReason({ pdfPath: "/x.pdf" }, [...ok, { ok: false, text: "Zeitraum fehlt." }], true)).toBe("Zeitraum fehlt.");
   });
-  it("allows complete invoices and always draft", () => {
-    expect(statusBlockedReason({ clientId: "c", lineItems: [line] }, "paid")).toBe("");
-    expect(statusBlockedReason({ clientId: "", lineItems: [] }, "draft")).toBe("");
+  it("needs a current PDF in the desktop app only", () => {
+    expect(sendBlockedReason({}, ok, true)).toMatch(/Erzeuge zuerst/);
+    expect(sendBlockedReason({ pdfPath: "/x.pdf", pdfStale: true }, ok, true)).toMatch(/älter/);
+    expect(sendBlockedReason({ pdfPath: "/x.pdf" }, ok, true)).toBe("");
+    expect(sendBlockedReason({}, ok, false)).toBe("");
   });
 });
 
-describe("needsRevertConfirmation", () => {
-  it("asks only when leaving sent/paid for draft", () => {
-    expect(needsRevertConfirmation("paid", "draft")).toBe(true);
-    expect(needsRevertConfirmation("sent", "draft")).toBe(true);
-    expect(needsRevertConfirmation("paid", "sent")).toBe(false);
-    expect(needsRevertConfirmation("draft", "sent")).toBe(false);
+describe("isContentLocked", () => {
+  it("locks issued invoices and the copy on a cancellation invoice", () => {
+    expect(isContentLocked({ status: "draft" })).toBe(false);
+    expect(isContentLocked({ status: "sent" })).toBe(true);
+    expect(isContentLocked({ status: "draft", cancels: "a" })).toBe(true);
+  });
+});
+
+describe("cancelled invoices", () => {
+  it("are neither open nor overdue; the cancellation counts negative", () => {
+    expect(displayStatus({ status: "cancelled", dueDate: "2026-01-01" }, "2026-11-12")).toBe("cancelled");
+    expect(displayStatus({ status: "cancelled", dueDate: "2026-01-01", cancels: "a" }, "2026-11-12")).toBe("cancellation");
+    expect(matchesFilter({ status: "cancelled" }, "open")).toBe(false);
+    expect(matchesFilter({ status: "cancelled" }, "all")).toBe(true);
+    expect(invoiceGrossCents({ lineItems: [item(100)], cancels: "a" })).toBe(-11900);
   });
 });
 
@@ -95,6 +105,7 @@ describe("invoiceStep", () => {
     expect(invoiceStep({ status: "draft" }, false)).toBe(1);
     expect(invoiceStep({ status: "draft" }, true)).toBe(2);
     expect(invoiceStep({ status: "draft", pdfPath: "/x.pdf" }, true)).toBe(3);
+    expect(invoiceStep({ status: "draft", pdfPath: "/x.pdf", pdfStale: true }, true)).toBe(2);
     expect(invoiceStep({ status: "sent" }, true)).toBe(4);
     expect(invoiceStep({ status: "paid" }, true)).toBe(5);
   });

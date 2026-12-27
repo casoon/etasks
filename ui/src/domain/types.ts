@@ -182,7 +182,8 @@ export interface ProjectTemplate {
   tasks: TemplateTask[];
 }
 
-export type InvoiceStatus = "draft" | "sent" | "paid";
+/** `cancelled`: a cancelled invoice and the cancellation invoice that settles it. */
+export type InvoiceStatus = "draft" | "sent" | "paid" | "cancelled";
 
 export interface InvoiceLineItem {
   id: string;
@@ -194,6 +195,10 @@ export interface InvoiceLineItem {
   quantity: number;
   vatRate: number;
   taskIds: string[];
+  // Quelle der Position, damit dieselbe Leistung nicht zweimal abgerechnet wird
+  timeEntryIds?: string[];
+  terminIds?: string[];
+  billingItemId?: string;
 }
 
 export interface Invoice {
@@ -209,6 +214,8 @@ export interface Invoice {
   lineItems: InvoiceLineItem[];
   notes?: string;
   pdfPath?: string; // zuletzt erzeugtes PDF; wird bei erneuter Erzeugung ersetzt
+  pdfStale?: boolean; // Inhalt seit dem letzten PDF geändert
+  cancels?: string; // Stornorechnung: ID der stornierten Rechnung (Mengen positiv)
   createdAt: string;
 }
 
@@ -227,13 +234,10 @@ export type NavItem =
 /** Schritt innerhalb von „Heute“. */
 export type TodayPhase = "plan" | "work" | "close";
 
-export const TAG_COLORS: Record<string, string> = {
-  work: "#bfdbfe",
-  admin: "#ddd6fe",
-  personal: "#bbf7d0",
-  meeting: "#fde68a",
-  deep: "#fbcfe8",
-  review: "#fed7aa",
+export const PROJECT_STATUS_LABELS: Record<Project["status"], string> = {
+  active: "Aktiv",
+  paused: "Pausiert",
+  done: "Abgeschlossen",
 };
 
 export const PROJECT_COLORS = [

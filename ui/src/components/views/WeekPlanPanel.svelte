@@ -44,13 +44,14 @@
       {#each projects as project (project.id)}
         {@const active = (plan.focusProjectIds ?? []).includes(project.id)}
         <button
-          class="flex items-center gap-2 h-10 px-3 rounded-[20px] transition-colors {active ? 'font-semibold' : 'font-medium hover:bg-[var(--et-surface-sunken)]'}"
+          title={project.name}
+          class="flex items-center gap-2 h-10 max-w-full px-3 rounded-[20px] transition-colors {active ? 'font-semibold' : 'font-medium hover:bg-[var(--et-surface-sunken)]'}"
           style="border:{active ? '1.5px solid var(--et-accent)' : '1px solid var(--et-border-strong)'};background:{active ? 'var(--et-accent-soft)' : 'var(--et-surface)'};color:{active ? 'var(--et-accent-strong)' : 'var(--et-text-2)'}"
           aria-pressed={active}
           on:click={() => toggleProject(project.id)}
         >
           <span class="w-2 h-2 rounded-full flex-shrink-0" style="background:{project.color}" aria-hidden="true"></span>
-          {project.name}
+          <span class="truncate">{project.name}</span>
         </button>
       {/each}
     </div>

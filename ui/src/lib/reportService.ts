@@ -1,7 +1,7 @@
 // @module:reporting
 import { command } from '@casoon/origin-client';
 import type { Task, Project, TimeEntry, Termin } from '../domain/types';
-import { KANBAN_COLUMNS } from '../domain/types';
+import { KANBAN_COLUMNS, PROJECT_STATUS_LABELS } from '../domain/types';
 import { entrySeconds, toDateKeyFromIso } from '../domain/dateUtils';
 import { $appConfig } from '../stores/configStore';
 
@@ -103,12 +103,6 @@ export function buildTerminRows(
       estimatedMinutes: 0,
     }));
 }
-
-const PROJECT_STATUS_LABELS: Record<Project['status'], string> = {
-  active: 'Aktiv',
-  paused: 'Pausiert',
-  done: 'Abgeschlossen',
-};
 
 function taskStatusLabel(t: Task): string {
   if (t.status === 'archived') return 'Archiviert';

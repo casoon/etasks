@@ -2,7 +2,7 @@
 <script lang="ts">
   import { $tasks as tasksStore } from '../../stores/taskStore';
   import { addTimeEntry, updateTimeEntry } from '../../stores/timerStore';
-  import { toDateKey } from '../../domain/dateUtils';
+  import { addDaysToKey, formatHm, formatTime, toDateKey } from '../../domain/dateUtils';
   import type { TimeEntry } from '../../domain/types';
 
   /** Entry to change; `null` adds a new one on `defaultDate`. */
@@ -10,27 +10,24 @@
   export let defaultDate: string;
   export let onDone: () => void;
 
-  const hhmm = (iso: string) => {
-    const d = new Date(iso);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  };
-
   let taskId = entry?.taskId ?? '';
   let date = entry ? toDateKey(new Date(entry.startAt)) : defaultDate;
-  let start = entry ? hhmm(entry.startAt) : '';
-  let end = entry?.endAt ? hhmm(entry.endAt) : '';
+  let start = entry ? formatTime(entry.startAt) : '';
+  let end = entry?.endAt ? formatTime(entry.endAt) : '';
   let error = '';
 
   $: selectableTasks = $tasksStore
     .filter((t) => t.status !== 'done' || t.id === taskId)
     .sort((a, b) => a.title.localeCompare(b.title, 'de'));
 
+  $: overnight = !!start && !!end && end < start;
+  $: startAt = new Date(`${date}T${start}`);
+  $: endAt = new Date(`${overnight && date ? addDaysToKey(date, 1) : date}T${end}`);
+
   function save() {
     if (!taskId) { error = 'Bitte eine Aufgabe wählen.'; return; }
     if (!date || !start || !end) { error = 'Bitte Datum, Start und Ende angeben.'; return; }
-    const startAt = new Date(`${date}T${start}`);
-    const endAt = new Date(`${date}T${end}`);
-    if (!(endAt.getTime() > startAt.getTime())) { error = 'Das Ende muss nach dem Start liegen.'; return; }
+    if (start === end) { error = 'Start und Ende sind gleich.'; return; }
     if (entry) updateTimeEntry(entry.id, taskId, startAt.toISOString(), endAt.toISOString());
     else addTimeEntry(taskId, startAt.toISOString(), endAt.toISOString());
     onDone();
@@ -66,6 +63,9 @@
     <button type="submit" class="et-btn et-btn-primary">Speichern</button>
     <button type="button" class="et-btn" on:click={onDone}>Abbrechen</button>
   </div>
+  {#if overnight && date}
+    <p class="basis-full text-[13px]" style="color:var(--et-text-2)" role="status">Endet am Folgetag, Dauer {formatHm((endAt.getTime() - startAt.getTime()) / 60_000)}.</p>
+  {/if}
   {#if error}
     <p class="basis-full text-[13px] font-semibold" style="color:var(--et-danger)" role="alert">{error}</p>
   {/if}

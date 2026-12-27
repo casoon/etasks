@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createTask, getCompletionRate, autoScheduleTasks } from './taskService';
+import { createTask, autoScheduleTasks } from './taskService';
 import type { Task } from './types';
 
 // crypto.randomUUID is available in node 19+; polyfill for older environments
@@ -45,36 +45,6 @@ describe('createTask', () => {
   it('defaults tags to empty array', () => {
     const t = createTask({ title: 'T' });
     expect(t.tags).toEqual([]);
-  });
-});
-
-describe('getCompletionRate', () => {
-  it('returns 0 for empty task list', () => {
-    expect(getCompletionRate([])).toBe(0);
-  });
-
-  it('returns 0 when no tasks are done', () => {
-    expect(getCompletionRate([makeTask(), makeTask()])).toBe(0);
-  });
-
-  it('returns 100 when all tasks are done', () => {
-    const tasks = [makeTask({ status: 'done' }), makeTask({ status: 'done' })];
-    expect(getCompletionRate(tasks)).toBe(100);
-  });
-
-  it('returns correct percentage for mixed tasks', () => {
-    const tasks = [
-      makeTask({ status: 'done' }),
-      makeTask({ status: 'done' }),
-      makeTask(),
-      makeTask(),
-    ];
-    expect(getCompletionRate(tasks)).toBe(50);
-  });
-
-  it('rounds to nearest integer', () => {
-    const tasks = [makeTask({ status: 'done' }), makeTask(), makeTask()];
-    expect(getCompletionRate(tasks)).toBe(33);
   });
 });
 

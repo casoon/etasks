@@ -21,10 +21,6 @@ export const $selectedProject = computed([$projects, $selectedProjectId], (proje
   id ? projects.find((p) => p.id === id) ?? null : null
 );
 
-export const $activeProjects = computed($projects, (projects) =>
-  projects.filter((p) => p.status !== 'done')
-);
-
 // ── Init ─────────────────────────────────────────────────────────────────────
 
 export function initProjects(): void {

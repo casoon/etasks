@@ -9,6 +9,8 @@
     sent: 'et-badge-blue',
     overdue: 'et-badge-red',
     paid: 'et-badge-green',
+    cancelled: '',
+    cancellation: '',
   };
 </script>
 

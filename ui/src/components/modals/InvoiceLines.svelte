@@ -22,12 +22,16 @@
   } from '../../lib/invoiceMoney';
   import {
     billableTermineForClient,
+    billedReferences,
     billingItemToLineItem,
     minutesToQuarterHours,
     termineToLineItem,
     trackedTimeByProject,
     trackedTimeToLineItem,
+    type BilledReferences,
   } from '../../lib/invoiceImport';
+  import { periodLabel } from '../../lib/reportView';
+  import { confirmAction } from '../../stores/confirmStore';
   import { toast } from '../../stores/toastStore';
   import { $pendingImportRange as pendingRangeStore } from '../../stores/invoiceStore';
 
@@ -43,6 +47,9 @@
   export let timeEntries: readonly TimeEntry[] = [];
   export let termine: readonly Termin[] = [];
   export let blockedTaskIds: Set<string> = new Set();
+  export let billed: BilledReferences = billedReferences([]);
+  export let locked = false;
+  export let smallBusiness = false;
   export let onUpdate: (patch: Partial<Omit<Invoice, 'id' | 'createdAt'>>) => void;
 
   type Panel = 'time' | 'project' | 'catalog' | 'free' | null;
@@ -92,11 +99,18 @@
         clientId,
         timeFrom,
         timeTo,
+        billed.timeEntryIds,
       )
     : [];
+  $: openRows = trackedRows.filter((r) => r.minutes > 0);
   $: terminSummary = clientId
-    ? billableTermineForClient(termine, projects, clientId, timeFrom, timeTo)
-    : { count: 0, minutes: 0 };
+    ? billableTermineForClient(termine, projects, clientId, timeFrom, timeTo, billed.terminIds)
+    : { count: 0, minutes: 0, terminIds: [], billedCount: 0 };
+  $: billedMinutes = trackedRows.reduce((sum, r) => sum + r.billedMinutes, 0);
+  $: billedNote = [
+    billedMinutes > 0 ? `${formatTrackedTime(billedMinutes * 60)} Zeit` : '',
+    terminSummary.billedCount > 0 ? `${terminSummary.billedCount} ${terminSummary.billedCount === 1 ? 'Termin' : 'Termine'}` : '',
+  ].filter(Boolean).join(' und ');
   $: catalogMatches = catalogQuery.trim()
     ? services.filter((s) => s.name.toLowerCase().includes(catalogQuery.trim().toLowerCase()))
     : services;
@@ -146,6 +160,29 @@
     onUpdate({ lineItems: [...invoice.lineItems, item] });
   }
 
+  /** Übernommene Zeit oder Termine; ein leerer Leistungszeitraum kommt aus dem gewählten Zeitraum. */
+  function addFromPeriod(item: InvoiceLineItem) {
+    onUpdate({
+      lineItems: [...invoice.lineItems, item],
+      ...(invoice.performancePeriod?.trim() ? {} : { performancePeriod: periodLabel(timeFrom, timeTo) }),
+    });
+  }
+
+  async function addBillingItem(item: BillingItem) {
+    const number = billed.billingItems.get(item.id);
+    if (
+      number !== undefined &&
+      !(await confirmAction({
+        title: `„${item.title}“ noch einmal abrechnen?`,
+        message: `Die Position steht schon auf Rechnung ${number || 'ohne Nummer'}.`,
+        confirmLabel: 'Trotzdem übernehmen',
+      }))
+    ) {
+      return;
+    }
+    add(billingItemToLineItem(item, defaultVatRate));
+  }
+
   function addFree() {
     const name = freeName.trim();
     if (!name) return;
@@ -172,7 +209,7 @@
       unit: svc.unit,
       unitPrice: svc.unitPrice,
       quantity: 1,
-      vatRate: svc.vatRate,
+      vatRate: smallBusiness ? 0 : svc.vatRate,
       taskIds: [],
     });
     catalogQuery = '';
@@ -210,11 +247,13 @@
 <section aria-label="Positionen" class="et-card flex flex-col" on:focusout={flush}>
   <div class="flex flex-wrap items-center gap-2 px-5 py-3.5">
     <h2 class="et-h2 flex-[1_1_140px]">Positionen</h2>
+    {#if !locked}
     <button class="et-btn et-btn-accent et-btn-md" aria-expanded={panel === 'time'} disabled={!clientId} on:click={() => togglePanel('time')}>Erfasste Zeit übernehmen</button>
     <button class="et-btn et-btn-accent et-btn-md" aria-expanded={panel === 'project'} disabled={!clientId} on:click={() => togglePanel('project')}>Aus Projekt übernehmen</button>
     <button class="et-btn et-btn-md" aria-expanded={panel === 'catalog'} on:click={() => togglePanel('catalog')}>Aus Leistungskatalog</button>
+    {/if}
   </div>
-  {#if !clientId}
+  {#if !clientId && !locked}
     <p class="px-5 pb-3 text-[12px]" style="color:var(--et-text-3)">Erfasste Zeit und Projekt-Positionen lassen sich übernehmen, sobald ein Kunde gewählt ist.</p>
   {/if}
 
@@ -224,9 +263,10 @@
         <p class="px-5 py-3 text-[13px]" style="color:var(--et-text-3)">Keine Projekt-Positionen für diesen Kunden.</p>
       {/if}
       {#each clientBillingItems as { item, ready } (item.id)}
-        <button class="et-row flex items-center gap-3 min-h-11 px-5 text-left" on:click={() => add(billingItemToLineItem(item, defaultVatRate))}>
+        <button class="et-row flex items-center gap-3 min-h-11 px-5 text-left" on:click={() => addBillingItem(item)}>
           <span class="flex-1 font-medium">{item.title}</span>
-          {#if ready}<span class="et-badge et-badge-green">Abrechenbar</span>{/if}
+          {#if billed.billingItems.has(item.id)}<span class="et-badge">Auf Rechnung {billed.billingItems.get(item.id)}</span>
+          {:else if ready}<span class="et-badge et-badge-green">Abrechenbar</span>{/if}
           <span class="text-[13px]" style="color:var(--et-text-3)">{projectName(item.projectId)}</span>
           <span class="text-[13px] tabular-nums">{formatEuro(item.unitPriceCents ?? 0)}</span>
         </button>
@@ -252,14 +292,16 @@
           {/if}
         </p>
       </div>
-      {#if trackedRows.length === 0 && terminSummary.count === 0}
-        <p class="et-row px-5 py-3 text-[13px]" style="color:var(--et-text-3)">Keine erfasste Zeit für diesen Kunden im Zeitraum.</p>
+      {#if openRows.length === 0 && terminSummary.count === 0}
+        <p class="et-row px-5 py-3 text-[13px]" style="color:var(--et-text-3)">{billedNote ? 'Alles in diesem Zeitraum steht schon auf einer Rechnung.' : 'Keine erfasste Zeit für diesen Kunden im Zeitraum.'}</p>
+      {:else if billedNote}
+        <p class="et-row px-5 py-3 text-[13px]" style="color:var(--et-text-3)">Schon auf einer Rechnung und deshalb nicht dabei: {billedNote}.</p>
       {/if}
-      {#each trackedRows as row (row.projectId)}
+      {#each openRows as row (row.projectId)}
         <button
           class="et-row flex items-center gap-3 min-h-11 px-5 text-left"
           title={row.tasks.map((t) => `${taskById(t.taskId)?.title ?? 'Aufgabe'}: ${formatTrackedTime(t.minutes * 60)}`).join('\n')}
-          on:click={() => add(trackedTimeToLineItem(row, hourlyRate ?? 0, defaultVatRate, timeFrom, timeTo))}
+          on:click={() => addFromPeriod(trackedTimeToLineItem(row, hourlyRate ?? 0, defaultVatRate, timeFrom, timeTo))}
         >
           <span class="flex-1 font-medium">{row.projectName}</span>
           <span class="text-[13px] tabular-nums" style="color:var(--et-text-3)">{formatTrackedTime(row.minutes * 60)} erfasst</span>
@@ -267,7 +309,7 @@
         </button>
       {/each}
       {#if terminSummary.count > 0}
-        <button class="et-row flex items-center gap-3 min-h-11 px-5 text-left" on:click={() => add(termineToLineItem(terminSummary, hourlyRate ?? 0, defaultVatRate, timeFrom, timeTo))}>
+        <button class="et-row flex items-center gap-3 min-h-11 px-5 text-left" on:click={() => addFromPeriod(termineToLineItem(terminSummary, hourlyRate ?? 0, defaultVatRate, timeFrom, timeTo))}>
           <span class="flex-1 font-medium">Abrechenbare Termine ({terminSummary.count})</span>
           <span class="text-[13px] tabular-nums" style="color:var(--et-text-3)">{formatTrackedTime(terminSummary.minutes * 60)}</span>
           <span class="text-[13px] font-semibold tabular-nums">{hours(minutesToQuarterHours(terminSummary.minutes))} h</span>
@@ -300,7 +342,7 @@
   {/if}
 
   <div class="overflow-x-auto">
-    <div class="min-w-[760px] flex flex-col">
+    <fieldset disabled={locked} class="m-0 p-0 border-0 min-w-[760px] flex flex-col">
       <div class="et-th grid items-center gap-3 px-5 py-2 border-t" style="grid-template-columns:{COLS};border-color:var(--et-border-subtle)">
         <span>Bezeichnung</span><span class="text-right">Menge</span><span>Einheit</span><span class="text-right">Einzelpreis</span><span class="text-right">MwSt.</span><span class="text-right">Gesamt netto</span><span></span>
       </div>
@@ -323,11 +365,11 @@
             <input class="et-field et-field-cell text-right tabular-nums" aria-label="Einzelpreis in Euro Position {index + 1}" type="number" step="0.01" min="0" value={li.unitPrice} on:change={onNum(li.id, 'unitPrice')} />
             <input class="et-field et-field-cell text-right tabular-nums" aria-label="MwSt. in Prozent Position {index + 1}" type="number" min="0" max="100" value={li.vatRate} on:change={onNum(li.id, 'vatRate')} />
             <span class="min-h-10 flex items-center justify-end font-semibold tabular-nums">{formatCents(lineTotalCents(li.unitPrice, li.quantity)).replace('.', ',')} €</span>
-            <button class="et-btn et-btn-ghost et-btn-sm et-btn-icon" aria-label="Position {index + 1} entfernen" on:click={() => removeLine(li.id)}>
+            {#if !locked}<button class="et-btn et-btn-ghost et-btn-sm et-btn-icon" aria-label="Position {index + 1} entfernen" on:click={() => removeLine(li.id)}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
-            </button>
+            </button>{/if}
           </div>
-          {#if clientId || li.taskIds.length > 0}
+          {#if li.taskIds.length > 0 || (clientId && !locked)}
             <div class="flex flex-wrap items-center gap-2 text-[12px]">
               <span class="et-label">Aufgaben</span>
               {#each li.taskIds as taskId (taskId)}
@@ -335,13 +377,13 @@
                 {#if t}
                   <span class="et-badge">
                     {t.title}
-                    <button class="inline-flex items-center justify-center w-6 h-6 -mr-1 rounded" aria-label="Aufgabe {t.title} von Position {index + 1} lösen" on:click={() => removeTask(taskId, li.id)}>
+                    {#if !locked}<button class="inline-flex items-center justify-center w-6 h-6 -mr-1 rounded" aria-label="Aufgabe {t.title} von Position {index + 1} lösen" on:click={() => removeTask(taskId, li.id)}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
-                    </button>
+                    </button>{/if}
                   </span>
                 {/if}
               {/each}
-              {#if clientId}
+              {#if clientId && !locked}
                 <button class="et-chip" aria-expanded={taskPickerForLineItem === li.id} on:click={() => (taskPickerForLineItem = taskPickerForLineItem === li.id ? null : li.id)}>+ Aufgabe</button>
               {/if}
             </div>
@@ -367,10 +409,10 @@
       {#if invoice.lineItems.length === 0}
         <p class="et-row px-5 py-6 text-[13px]" style="color:var(--et-text-3)">Noch keine Positionen. Übernimm erfasste Zeit oder Projekt-Positionen, wähle eine Leistung aus dem Katalog oder lege eine freie Position an.</p>
       {/if}
-    </div>
+    </fieldset>
   </div>
 
-  <div class="px-5 pt-2.5 pb-3.5 border-t" style="border-color:var(--et-border-subtle)">
+  {#if !locked}<div class="px-5 pt-2.5 pb-3.5 border-t" style="border-color:var(--et-border-subtle)">
     {#if panel === 'free'}
       <form class="flex flex-wrap items-end gap-3" on:submit|preventDefault={addFree}>
         <div class="flex-[1_1_260px] flex flex-col gap-1">
@@ -384,5 +426,5 @@
     {:else}
       <button id="inv-add-free" class="et-btn" style="border-style:dashed;border-color:var(--et-border-control);background:transparent;font-weight:500" on:click={() => (panel = 'free')}>+ Freie Position</button>
     {/if}
-  </div>
+  </div>{/if}
 </section>

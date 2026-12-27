@@ -21,18 +21,14 @@
     import {
         $appConfig as appConfigStore,
         missingPdfProfileFields,
-        missingProfileMessage,
     } from "../../stores/configStore";
     import { toast } from "../../stores/toastStore";
-        import { isTauriAvailable } from "../../lib/platform";
-    import { generateInvoice, type InvoiceData } from "../../lib/invoiceService";
-    import { isInvoiceNumberTaken } from "../../lib/invoiceNumber";
-    import { createInvoiceDraft } from "../../lib/invoiceCreate";
-    import {
-        needsRevertConfirmation,
-        statusBlockedReason,
-    } from "../../lib/invoiceStatus";
-    import { calcInvoiceTotals, fromCents, lineTotalCents } from "../../lib/invoiceMoney";
+    import { confirmAction } from "../../stores/confirmStore";
+    import { isTauriAvailable } from "../../lib/platform";
+    import { generateInvoice } from "../../lib/invoiceService";
+    import { buildInvoicePayload } from "../../lib/invoicePayload";
+    import { createCancellationDraft, createInvoiceDraft } from "../../lib/invoiceCreate";
+    import { billedReferences } from "../../lib/invoiceImport";
     import type { Invoice } from "../../domain/types";
     import InvoiceList from "../modals/InvoiceList.svelte";
     import InvoiceEditor from "../modals/InvoiceEditor.svelte";
@@ -56,9 +52,12 @@
         .map((i) => i.invoiceNumber);
     $: blockedTaskIds = new Set(
         invoices
-            .filter((i) => i.id !== selectedInvoiceId)
+            .filter((i) => i.id !== selectedInvoiceId && i.status !== "cancelled")
             .flatMap((i) => i.lineItems.flatMap((li) => li.taskIds)),
     );
+
+    $: original = invoices.find((i) => i.id === selectedInvoice?.cancels);
+    $: cancellation = invoices.find((i) => i.cancels && i.cancels === selectedInvoiceId);
 
     let creatingInvoice = false;
 
@@ -72,40 +71,39 @@
         patch: Partial<Omit<Invoice, "id" | "createdAt">>,
     ) {
         if (!selectedInvoice) return;
-        updateInvoice(selectedInvoice.id, patch);
+        // Anmerkungen stehen nicht im PDF.
+        const printed = Object.keys(patch).some((key) => key !== "notes");
+        updateInvoice(selectedInvoice.id, printed && selectedInvoice.pdfPath ? { ...patch, pdfStale: true } : patch);
     }
 
-    function deleteSelectedInvoice() {
+    async function deleteSelectedInvoice() {
         if (!selectedInvoice) return;
-        if (
-            confirm(
-                `Rechnung "${selectedInvoice.invoiceNumber}" wirklich löschen?`,
-            )
-        ) {
-            removeInvoice(selectedInvoice.id);
+        const { id, invoiceNumber } = selectedInvoice;
+        if (await confirmAction({ title: `Rechnung „${invoiceNumber}“ löschen?`, confirmLabel: "Löschen", danger: true })) {
+            removeInvoice(id);
         }
     }
 
-    function setSelectedInvoiceStatus(status: Invoice["status"]) {
-        if (!selectedInvoice || selectedInvoice.status === status) return;
-        const blocked = statusBlockedReason(selectedInvoice, status);
-        if (blocked) {
-            toast(
-                `Status „${status === "sent" ? "Gesendet" : "Bezahlt"}“ nicht möglich. ${blocked}`,
-                "error",
-                4000,
-            );
+    async function setSelectedInvoiceStatus(status: Invoice["status"]) {
+        if (!selectedInvoice) return;
+        const { id, invoiceNumber, cancels } = selectedInvoice;
+        if (cancels) {
+            updateInvoice(id, { status: "cancelled" });
+            updateInvoice(cancels, { status: "cancelled" });
+            toast(`Rechnung ${original?.invoiceNumber} ist storniert.`, "success", 3500);
             return;
         }
         if (
-            needsRevertConfirmation(selectedInvoice.status, status) &&
-            !confirm(
-                `Rechnung "${selectedInvoice.invoiceNumber}" wieder auf „Entwurf“ setzen? Sie war bereits ${selectedInvoice.status === "paid" ? "bezahlt" : "gesendet"}.`,
-            )
+            status === "draft" &&
+            !(await confirmAction({
+                title: `Rechnung „${invoiceNumber}“ wieder auf „Entwurf“ setzen?`,
+                message: "Nur richtig, wenn sie noch nicht beim Kunden ist. Sonst storniere sie und schreibe eine neue.",
+                confirmLabel: "Auf Entwurf setzen",
+            }))
         ) {
             return;
         }
-        updateInvoice(selectedInvoice.id, { status });
+        updateInvoice(id, { status });
         toast(
             status === "sent"
                 ? "Rechnung als gesendet markiert."
@@ -117,176 +115,45 @@
         );
     }
 
-    function splitClientAddress(address?: string) {
-        const fallback = {
-            street: "",
-            house_number: "",
-            postal_code: "",
-            city: "",
-            country: "Deutschland",
-        };
-        if (!address?.trim()) return fallback;
-
-        const [firstLine, secondLine = ""] = address
-            .split(",")
-            .map((part) => part.trim())
-            .filter(Boolean);
-        const streetMatch = firstLine.match(/^(.*?)(?:\s+(\d+[a-zA-Z/-]*))?$/);
-        const locationMatch = secondLine.match(/^(\d{4,5})\s+(.+)$/);
-
-        return {
-            street: streetMatch?.[1]?.trim() ?? firstLine,
-            house_number: streetMatch?.[2]?.trim() ?? "",
-            postal_code: locationMatch?.[1] ?? "",
-            city: locationMatch?.[2]?.trim() ?? secondLine,
-            country: "Deutschland",
-        };
+    async function cancelSelectedInvoice() {
+        if (!selectedInvoice) return;
+        if (cancellation) {
+            selectedInvoiceIdStore.set(cancellation.id);
+            return;
+        }
+        const invoice = selectedInvoice;
+        if (
+            await confirmAction({
+                title: `Rechnung „${invoice.invoiceNumber}“ stornieren?`,
+                message: "Es entsteht ein Entwurf der Stornorechnung mit eigener Nummer. Storniert ist die Rechnung, sobald du das Storno als gesendet markierst.",
+                confirmLabel: "Storno anlegen",
+            })
+        ) {
+            await createCancellationDraft(invoice);
+        }
     }
 
     async function generateSelectedInvoicePdf() {
         if (!selectedInvoice || !appConfig) return;
-        if (!isTauriAvailable()) {
-            toast(
-                "PDF-Rechnungen sind nur in der Desktop-App verfügbar.",
-                "info",
-                4000,
-            );
-            return;
-        }
+        const client = clients.find((entry) => entry.id === selectedInvoice.clientId);
+        if (!client) return;
 
-        const client = clients.find(
-            (entry) => entry.id === selectedInvoice.clientId,
-        );
-        if (!client) {
-            toast("Für die Rechnung ist kein Kunde ausgewählt.", "error", 4500);
-            return;
-        }
-        if (!client.address?.trim()) {
-            toast(
-                `Beim Kunden "${client.name}" fehlt die Rechnungsadresse.`,
-                "error",
-                4500,
-            );
-            return;
-        }
-
-        const profile = appConfig.profile;
-        const missing = missingPdfProfileFields(profile);
-        if (missing.length) {
-            toast(missingProfileMessage(missing), "error", 7000);
-            return;
-        }
-        if (!selectedInvoice.lineItems.length) {
-            toast("Die Rechnung enthält noch keine Positionen.", "error", 4000);
-            return;
-        }
-        if (
-            !selectedInvoice.invoiceNumber.trim() ||
-            isInvoiceNumberTaken(
-                selectedInvoice.invoiceNumber,
-                otherInvoiceNumbers,
-            )
-        ) {
-            toast(
-                "Die Rechnungsnummer fehlt oder ist bereits vergeben.",
-                "error",
-                4500,
-            );
-            return;
-        }
-
-        const invoicePayload: InvoiceData = {
-            metadata: {
-                invoice_number: selectedInvoice.invoiceNumber,
-                invoice_date: { date: selectedInvoice.date },
-                due_date: { date: selectedInvoice.dueDate },
-                customer_number:
-                    selectedInvoice.customerNumber?.trim() ||
-                    client.customerNumber?.trim() ||
-                    undefined,
-                performance_period:
-                    selectedInvoice.performancePeriod?.trim() || undefined,
-                project_reference:
-                    selectedInvoice.projectReference?.trim() || undefined,
-                show_footer: true,
-            },
-            recipient: {
-                name: client.contactPerson?.trim() || client.name,
-                company: client.name,
-                address: splitClientAddress(client.address),
-            },
-            salutation: {
-                greeting: client.contactPerson?.trim()
-                    ? `Hallo ${client.contactPerson.trim()},`
-                    : `Hallo ${client.name},`,
-                // Das Template druckt den Dankestext unter der Anrede; am Ende hat es keinen Platz dafür.
-                introduction: profile.invoice_footer_text?.trim() || undefined,
-            },
-            items: selectedInvoice.lineItems.map((item, index) => {
-                const total = fromCents(
-                    lineTotalCents(item.unitPrice, item.quantity),
-                );
-                return {
-                    position: index + 1,
-                    description: item.description?.trim()
-                        ? `${item.name}\n${item.description.trim()}`
-                        : item.name,
-                    quantity: item.quantity,
-                    unit: item.unit,
-                    vat_rate: { percentage: item.vatRate },
-                    unit_price: { amount: item.unitPrice },
-                    total: { amount: total },
-                };
-            }),
-            totals: {
-                subtotal: { amount: invoiceTotals.netto },
-                vat_breakdown: invoiceTotals.vatEntries.map((entry) => ({
-                    rate: { percentage: entry.rate },
-                    base: { amount: entry.base },
-                    amount: { amount: entry.amount },
-                })),
-                total: { amount: invoiceTotals.total },
-            },
-            payment: {
-                due_date: { date: selectedInvoice.dueDate },
-                bank_transfer_note: selectedInvoice.invoiceNumber,
-            },
-        };
-
+        const { id, pdfPath } = selectedInvoice;
         generatingPdf = true;
         try {
             const path = await generateInvoice(
-                invoicePayload,
+                buildInvoicePayload(selectedInvoice, client, appConfig.profile, original),
                 appConfig,
-                selectedInvoice.pdfPath,
+                pdfPath,
             );
-            updateInvoice(selectedInvoice.id, { pdfPath: path });
+            updateInvoice(id, { pdfPath: path, pdfStale: false });
             toast(`PDF gespeichert: ${path}`, "success", 5500);
         } catch (error) {
-            toast(
-                `PDF-Erstellung fehlgeschlagen: ${String(error)}`,
-                "error",
-                5500,
-            );
+            toast(`PDF-Erstellung fehlgeschlagen: ${String(error)}`, "error", 5500);
         } finally {
             generatingPdf = false;
         }
     }
-
-    function calculateInvoiceTotals(invoice: Invoice | null) {
-        const totals = calcInvoiceTotals(invoice?.lineItems ?? []);
-        return {
-            netto: fromCents(totals.nettoCents),
-            vatEntries: totals.vatEntries.map((entry) => ({
-                rate: entry.rate,
-                base: fromCents(entry.baseCents),
-                amount: fromCents(entry.amountCents),
-            })),
-            total: fromCents(totals.totalCents),
-        };
-    }
-
-    $: invoiceTotals = calculateInvoiceTotals(selectedInvoice);
 </script>
 
 <div class="flex-1 flex flex-col overflow-hidden">
@@ -313,6 +180,9 @@
                 timeEntries={$timeEntriesStore}
                 termine={$termineStore}
                 {blockedTaskIds}
+                billed={billedReferences(invoices)}
+                {original}
+                {cancellation}
                 {otherInvoiceNumbers}
                 pdfBusy={generatingPdf}
                 pdfAvailable={isTauriAvailable()}
@@ -321,6 +191,8 @@
                 onDelete={deleteSelectedInvoice}
                 onGeneratePdf={generateSelectedInvoicePdf}
                 onSetStatus={setSelectedInvoiceStatus}
+                onCancel={cancelSelectedInvoice}
+                onOpenInvoice={(invoiceId) => selectedInvoiceIdStore.set(invoiceId)}
             />
         {/key}
     {/if}

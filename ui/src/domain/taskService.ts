@@ -24,12 +24,6 @@ export function createTask(partial: Partial<Task> & { title: string }): Task {
   };
 }
 
-export function getCompletionRate(tasks: Task[]): number {
-  if (tasks.length === 0) return 0;
-  const done = tasks.filter((t) => t.status === 'done').length;
-  return Math.round((done / tasks.length) * 100);
-}
-
 const SLOT_STEP_MS = 15 * 60 * 1000;
 
 // Places open tasks into free slots of `date` (default: today) between dayStart and dayEnd (hours).

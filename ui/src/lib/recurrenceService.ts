@@ -9,6 +9,19 @@ export function isDue(rule: RecurrenceRule, lastDate: string, targetDate: string
   return isRecurringDueOn(rule, targetDate);
 }
 
+/** The task a recurring template creates for `plannedDate`. */
+export function createInstance(template: Task, plannedDate: string): Task {
+  return createTask({
+    title: template.title,
+    estimatedMinutes: template.estimatedMinutes,
+    tags: template.tags,
+    notes: template.notes,
+    plannedDate,
+    projectId: template.projectId,
+    sourceTaskId: template.id,
+  });
+}
+
 export function generateDueInstances(allTasks: Task[], targetDate: string): Task[] {
   const recurringTemplates = allTasks.filter(t => t.recurrence && !t.sourceTaskId);
   const existingInstances = allTasks.filter(t => t.sourceTaskId && t.plannedDate === targetDate);
@@ -21,15 +34,7 @@ export function generateDueInstances(allTasks: Task[], targetDate: string): Task
     if (template.generatedDates?.includes(targetDate)) continue;
     if (!isDue(template.recurrence!, template.plannedDate ?? '', targetDate)) continue;
 
-    const instance = createTask({
-      title: template.title,
-      estimatedMinutes: template.estimatedMinutes,
-      tags: template.tags,
-      plannedDate: targetDate,
-      projectId: template.projectId,
-      sourceTaskId: template.id,
-    });
-    newTasks.push(instance);
+    newTasks.push(createInstance(template, targetDate));
   }
 
   return newTasks;
@@ -37,20 +42,22 @@ export function generateDueInstances(allTasks: Task[], targetDate: string): Task
 
 const GENERATED_DATES_KEPT = 60;
 
-// Creates today's instances and remembers the day on the template, so an instance that is
-// removed from "Heute" or deleted is not generated again. Returns whether anything was created.
+/** Saves the instance and remembers its day on the template, so one that is removed from
+ *  "Heute" or deleted is not generated again. */
+export function saveInstance(template: Task, instance: Task): Task[] {
+  upsertTask({
+    ...template,
+    generatedDates: [...(template.generatedDates ?? []), instance.plannedDate!].slice(-GENERATED_DATES_KEPT),
+  });
+  return upsertTask(instance);
+}
+
+// Creates today's instances. Returns whether anything was created.
 export function initRecurringTasks(): boolean {
   const allTasks = loadTasks();
-  const todayStr = today();
-  const newInstances = generateDueInstances(allTasks, todayStr);
-
+  const newInstances = generateDueInstances(allTasks, today());
   for (const task of newInstances) {
-    upsertTask(task);
-    const template = allTasks.find((t) => t.id === task.sourceTaskId)!;
-    upsertTask({
-      ...template,
-      generatedDates: [...(template.generatedDates ?? []), todayStr].slice(-GENERATED_DATES_KEPT),
-    });
+    saveInstance(allTasks.find((t) => t.id === task.sourceTaskId)!, task);
   }
   return newInstances.length > 0;
 }

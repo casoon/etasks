@@ -35,7 +35,7 @@ function withUpdate<T extends { id: string }>(arr: T[], item: T): T[] {
 export function loadTasks(): Task[] {
   return storageGet<Task[]>(KEYS.tasks) ?? [];
 }
-export function saveTasks(t: Task[]): void {
+function saveTasks(t: Task[]): void {
   storageSet(KEYS.tasks, t);
 }
 export function upsertTask(task: Task): Task[] {
@@ -56,7 +56,7 @@ export function deleteTask(id: string): Task[] {
 export function loadBlocks(): CalendarBlock[] {
   return storageGet<CalendarBlock[]>(KEYS.blocks) ?? [];
 }
-export function saveBlocks(b: CalendarBlock[]): void {
+function saveBlocks(b: CalendarBlock[]): void {
   storageSet(KEYS.blocks, b);
 }
 export function upsertBlock(block: CalendarBlock): CalendarBlock[] {
@@ -71,19 +71,13 @@ export function deleteBlock(id: string): CalendarBlock[] {
   dbInvoke("delete_block", { id });
   return n;
 }
-export function deleteBlockByTaskId(taskId: string): CalendarBlock[] {
-  const n = loadBlocks().filter((b) => b.taskId !== taskId);
-  saveBlocks(n);
-  dbInvoke("delete_blocks_by_task_id", { taskId });
-  return n;
-}
 
 // ── Weekly Goals ──────────────────────────────────────────────────────────────
 
 export function loadGoals(): WeeklyGoal[] {
   return storageGet<WeeklyGoal[]>(KEYS.goals) ?? [];
 }
-export function saveGoals(g: WeeklyGoal[]): void {
+function saveGoals(g: WeeklyGoal[]): void {
   storageSet(KEYS.goals, g);
 }
 export function upsertGoal(goal: WeeklyGoal): WeeklyGoal[] {
@@ -104,7 +98,7 @@ export function deleteGoal(id: string): WeeklyGoal[] {
 export function loadWeekPlans(): WeekPlan[] {
   return storageGet<WeekPlan[]>(KEYS.weekPlans) ?? [];
 }
-export function saveWeekPlans(plans: WeekPlan[]): void {
+function saveWeekPlans(plans: WeekPlan[]): void {
   storageSet(KEYS.weekPlans, plans);
 }
 export function upsertWeekPlan(plan: WeekPlan): WeekPlan[] {
@@ -115,6 +109,7 @@ export function upsertWeekPlan(plan: WeekPlan): WeekPlan[] {
       ? [...all.slice(0, idx), plan, ...all.slice(idx + 1)]
       : [...all, plan];
   saveWeekPlans(next);
+  dbInvoke("upsert_week_plan", { plan });
   return next;
 }
 
@@ -123,7 +118,7 @@ export function upsertWeekPlan(plan: WeekPlan): WeekPlan[] {
 export function loadNotes(): DailyNote[] {
   return storageGet<DailyNote[]>(KEYS.notes) ?? [];
 }
-export function saveNotes(n: DailyNote[]): void {
+function saveNotes(n: DailyNote[]): void {
   storageSet(KEYS.notes, n);
 }
 export function upsertNote(note: DailyNote): DailyNote[] {
@@ -143,7 +138,7 @@ export function upsertNote(note: DailyNote): DailyNote[] {
 export function loadClients(): Client[] {
   return storageGet<Client[]>(KEYS.clients) ?? [];
 }
-export function saveClients(c: Client[]): void {
+function saveClients(c: Client[]): void {
   storageSet(KEYS.clients, c);
 }
 export function upsertClient(client: Client): Client[] {
@@ -164,7 +159,7 @@ export function deleteClient(id: string): Client[] {
 export function loadProjects(): Project[] {
   return storageGet<Project[]>(KEYS.projects) ?? [];
 }
-export function saveProjects(p: Project[]): void {
+function saveProjects(p: Project[]): void {
   storageSet(KEYS.projects, p);
 }
 export function upsertProject(project: Project): Project[] {
@@ -185,7 +180,7 @@ export function deleteProject(id: string): Project[] {
 export function loadTimeEntries(): TimeEntry[] {
   return storageGet<TimeEntry[]>(KEYS.timeEntries) ?? [];
 }
-export function saveTimeEntries(e: TimeEntry[]): void {
+function saveTimeEntries(e: TimeEntry[]): void {
   storageSet(KEYS.timeEntries, e);
 }
 export function upsertTimeEntry(entry: TimeEntry): TimeEntry[] {
@@ -206,7 +201,7 @@ export function deleteTimeEntry(id: string): TimeEntry[] {
 export function loadCustomTemplates(): ProjectTemplate[] {
   return storageGet<ProjectTemplate[]>(KEYS.templates) ?? [];
 }
-export function saveCustomTemplates(t: ProjectTemplate[]): void {
+function saveCustomTemplates(t: ProjectTemplate[]): void {
   storageSet(KEYS.templates, t);
 }
 export function upsertTemplate(tpl: ProjectTemplate): ProjectTemplate[] {
@@ -227,7 +222,7 @@ export function deleteTemplate(id: string): ProjectTemplate[] {
 export function loadBillingItems(): BillingItem[] {
   return storageGet<BillingItem[]>(KEYS.billingItems) ?? [];
 }
-export function saveBillingItems(b: BillingItem[]): void {
+function saveBillingItems(b: BillingItem[]): void {
   storageSet(KEYS.billingItems, b);
 }
 export function upsertBillingItem(item: BillingItem): BillingItem[] {
@@ -248,7 +243,7 @@ export function deleteBillingItem(id: string): BillingItem[] {
 export function loadBillingItemTasks(): BillingItemTask[] {
   return storageGet<BillingItemTask[]>(KEYS.billingItemTasks) ?? [];
 }
-export function saveBillingItemTasks(b: BillingItemTask[]): void {
+function saveBillingItemTasks(b: BillingItemTask[]): void {
   storageSet(KEYS.billingItemTasks, b);
 }
 export function addBillingItemTask(link: BillingItemTask): BillingItemTask[] {
@@ -312,7 +307,7 @@ export function removeBillingItemTasksByTask(taskId: string): BillingItemTask[] 
 export function loadDayPlans(): DayPlan[] {
   return storageGet<DayPlan[]>(KEYS.dayPlans) ?? [];
 }
-export function saveDayPlans(d: DayPlan[]): void {
+function saveDayPlans(d: DayPlan[]): void {
   storageSet(KEYS.dayPlans, d);
 }
 export function upsertDayPlan(plan: DayPlan): DayPlan[] {
@@ -335,7 +330,7 @@ export function getDayPlanByDate(date: string): DayPlan | null {
 export function loadServices(): ServiceItem[] {
   return storageGet<ServiceItem[]>(KEYS.services) ?? [];
 }
-export function saveServices(items: ServiceItem[]): void {
+function saveServices(items: ServiceItem[]): void {
   storageSet(KEYS.services, items);
 }
 export function upsertService(service: ServiceItem): ServiceItem[] {
@@ -356,7 +351,7 @@ export function deleteService(id: string): ServiceItem[] {
 export function loadInvoices(): Invoice[] {
   return storageGet<Invoice[]>(KEYS.invoices) ?? [];
 }
-export function saveInvoices(list: Invoice[]): void {
+function saveInvoices(list: Invoice[]): void {
   storageSet(KEYS.invoices, list);
 }
 export function upsertInvoice(invoice: Invoice): Invoice[] {
@@ -377,16 +372,18 @@ export function deleteInvoice(id: string): Invoice[] {
 export function loadTermine(): Termin[] {
   return storageGet<Termin[]>(KEYS.termine) ?? [];
 }
-export function saveTermine(t: Termin[]): void {
+function saveTermine(t: Termin[]): void {
   storageSet(KEYS.termine, t);
 }
 export function upsertTermin(termin: Termin): Termin[] {
   const n = withUpdate(loadTermine(), termin);
   saveTermine(n);
+  dbInvoke("upsert_termin", { termin });
   return n;
 }
 export function deleteTermin(id: string): Termin[] {
   const n = loadTermine().filter((t) => t.id !== id);
   saveTermine(n);
+  dbInvoke("delete_termin", { id });
   return n;
 }
