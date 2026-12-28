@@ -44,7 +44,8 @@ Heute.
 ## Zeiten
 
 Die Zeiterfassung zeigt die Woche mit dem laufenden Timer, Kacheln für heute und die Woche, Filter nach
-Projekt und Einträge nach Tagen gruppiert. Einträge lassen sich nachtragen, bearbeiten und löschen. Der
+Projekt und Einträge nach Tagen gruppiert. Einträge lassen sich nachtragen, bearbeiten und löschen. Liegt das
+Ende vor dem Start, zählt es zum Folgetag, und die App zeigt die Dauer dazu an. Der
 Timer ist an Heute, den Tagesplan-Zeilen und den Karten im Board erreichbar. Wurde ein Timer
 vergessen (am Vortag gestartet oder über 12 Stunden offen), fragt die App beim Start, ob sie ihn jetzt, zu
 einer genannten Zeit oder gar nicht stoppen soll. **Als CSV exportieren** speichert die angezeigte Woche.
@@ -58,7 +59,7 @@ Details.
 - Das **Board** ist ein Kanban mit Karten, die Dauer oder erfasste Zeit, die Heute-Markierung und den
   laufenden Timer zeigen. Karten lassen sich ziehen oder über das Feld „Spalte“ verschieben.
 - **Vorlagen:** ein Projekt lässt sich als Vorlage speichern und später auf ein neues Projekt anwenden.
-- **PDF:** vom Projekt aus entstehen ein Angebot und ein Statusbericht als PDF, lokal über renderreport.
+- **PDF:** vom Projekt aus entstehen ein Angebot und ein Statusbericht als PDF, lokal erzeugt.
   Außerhalb der Desktop-App sind die Knöpfe deaktiviert und sagen es.
 
 ## Fokus

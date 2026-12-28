@@ -27,7 +27,7 @@ Rechtsklick und **Öffnen**, die Freigabe in den Systemeinstellungen oder `xattr
 
 ## Wie entstehen die PDFs?
 
-Lokal über renderreport, eine Rust-Engine auf Basis von Typst. Es wird nichts an einen Dienst im Netz
+Lokal mit dem Satzsystem Typst, das in der App steckt. Es wird nichts an einen Dienst im Netz
 geschickt, und das PDF ist kein Ausdruck aus dem Browser.
 
 ## Plant die App meinen Tag allein?

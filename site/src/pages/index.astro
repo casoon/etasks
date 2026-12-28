@@ -110,7 +110,7 @@ gh attestation verify <datei> --repo casoon/etasks`;
       {
         label: 'Abrechnen',
         title: 'Von der Zeit zur Rechnung',
-        body: 'Stundensatz je Kunde, erfasste Zeit als Position übernehmen, Rechnung und Angebot als PDF erzeugen.',
+        body: 'Stundensatz je Kunde, erfasste Zeit als Position übernehmen, Rechnung, Stornorechnung und Angebot als PDF erzeugen, auf Wunsch mit E-Rechnungsdaten (ZUGFeRD).',
         href: url('docs/rechnungen-und-daten/rechnungen-und-angebote/'),
         tone: 'brand',
       },
@@ -191,8 +191,8 @@ gh attestation verify <datei> --repo casoon/etasks`;
     items={[
       { label: 'Desktop-Hülle', value: 'Tauri v2 (Rust)' },
       { label: 'Oberfläche', value: 'Astro 6 und Svelte 4, Zustand mit nanostores' },
-      { label: 'Speicher', value: 'SQLite je Arbeitsbereich (rusqlite), localStorage nur als UI-Cache' },
-      { label: 'PDF', value: 'renderreport (Rust und Typst), lokal erzeugt' },
+      { label: 'Speicher', value: 'SQLite je Arbeitsbereich (rusqlite)' },
+      { label: 'PDF', value: 'Typst über typstgen und renderreport (Rust), lokal erzeugt' },
       { label: 'Tests', value: 'vitest' },
       { label: 'Plattformen', value: 'macOS (Apple Silicon) und Windows vorgesehen, siehe Installation' },
     ]}
@@ -226,7 +226,7 @@ gh attestation verify <datei> --repo casoon/etasks`;
     items={[
       {
         q: 'Wo liegen meine Daten?',
-        a: 'In einer SQLite-Datenbank je Arbeitsbereich auf dem eigenen Rechner. Es gibt keinen Account, keinen Server und keine Telemetrie. Der Browser-Speicher (localStorage) dient nur als Cache der Oberfläche.',
+        a: 'In einer SQLite-Datenbank je Arbeitsbereich auf dem eigenen Rechner. Es gibt keinen Account, keinen Server und keine Telemetrie.',
       },
       {
         q: 'Kann ich auf zwei Geräten arbeiten?',

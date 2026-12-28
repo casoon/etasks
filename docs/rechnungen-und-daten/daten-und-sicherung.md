@@ -7,16 +7,26 @@ order: 2
 ## Wo die Daten liegen
 
 Jeder Arbeitsbereich hat eine SQLite-Datenbank (`etasks.sqlite3`), die die App über `rusqlite` anspricht.
-Der Browser-Speicher (`localStorage`) dient nur als Cache der Oberfläche, er ist nicht die Quelle der
-Daten. Die Einstellungen der Arbeitsbereiche stehen in einer `config.json`; die App schreibt sie atomar und
+Die Desktop-App liest sie beim Öffnen in den Arbeitsspeicher und schreibt Änderungen direkt in die Datenbank;
+den Browser-Speicher (`localStorage`) nutzt nur die Oberfläche ohne Desktop-App. Die Einstellungen der Arbeitsbereiche stehen in einer `config.json`; die App schreibt sie atomar und
 behält die letzte gute Fassung als `config.json.bak`. Ist die Datei beschädigt, stellt die App die
 Sicherung selbst wieder her, sonst bietet ein Fehlerbildschirm eine neue Einrichtung an. Es gibt keinen
 Account, keinen Server und keine Telemetrie.
 
+Lässt sich ein Arbeitsbereich nicht vollständig lesen, öffnet die App ihn nicht und verändert nichts. Eine
+Meldung nennt Pfad und Grund und bietet **Erneut versuchen** an.
+
+## Datenbank und App-Version
+
+Eine neue Version der App kann das Format der Datenbank ändern. Sie stellt eine ältere Datenbank beim ersten
+Öffnen selbst um und behält die Daten. **Der Weg zurück fehlt:** Eine ältere App-Version öffnet die umgestellte
+Datenbank nicht mehr und sagt das beim Start. Vor dem Umstieg auf eine neue Version empfiehlt sich deshalb eine
+Kopie von `etasks.sqlite3` oder ein vollständiger Export.
+
 ## Lokale Sicherung
 
 Die App legt täglich einen JSON-Schnappschuss in den Ordner `Sicherungen` im Exportordner. Pro Arbeitsbereich
-bleiben die letzten 14 erhalten. Bank- und Steuerdaten (IBAN, Steuernummer) fehlen in dieser Sicherung; der
+bleiben die letzten 14 erhalten. Bank- und Steuerdaten (IBAN, BIC, Bankname, Steuernummer) fehlen in dieser Sicherung; der
 vollständige JSON-Export enthält das ganze Profil. Das ist eine lokale Sicherung, keine Cloud-Sicherung.
 
 Unter **Einstellungen › Daten und Sicherung** stehen:
