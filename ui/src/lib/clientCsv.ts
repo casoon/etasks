@@ -6,7 +6,7 @@ import { entryProjectId } from './timeWeek';
 
 const HEADER = ['Kunde', 'Projekt', 'Aufgabe', 'Start', 'Ende', 'Minuten', 'Stunden', 'Rechnung', 'Rechnungsstatus'];
 
-/** Zeiten aller Projekte eines Kunden als CSV (Semikolon, UTF-8-BOM für Excel), mit Rechnung je Aufgabe. */
+/** Zeiten aller Projekte eines Kunden als CSV (Semikolon, UTF-8-BOM für Excel), mit Rechnung je Zeiteintrag oder Aufgabe. */
 export function clientTimeCsv(
   clientName: string,
   clientId: string,
@@ -17,11 +17,13 @@ export function clientTimeCsv(
 ): string {
   const projectsById = new Map(projects.filter((p) => p.clientId === clientId).map((p) => [p.id, p]));
   const tasksById = new Map(tasks.map((t) => [t.id, t]));
-  const invoiceByTaskId = new Map<string, { invoiceNumber: string; status: string }>();
-  for (const invoice of invoices.filter((i) => i.clientId === clientId)) {
+  const invoiceByTaskId = new Map<string, Invoice>();
+  const invoiceByEntryId = new Map<string, Invoice>();
+  for (const invoice of invoices.filter((i) => i.clientId === clientId && i.status !== 'cancelled')) {
     for (const lineItem of invoice.lineItems) {
+      for (const entryId of lineItem.timeEntryIds ?? []) invoiceByEntryId.set(entryId, invoice);
       for (const taskId of lineItem.taskIds) {
-        invoiceByTaskId.set(taskId, { invoiceNumber: invoice.invoiceNumber, status: invoice.status });
+        invoiceByTaskId.set(taskId, invoice);
       }
     }
   }
@@ -34,7 +36,7 @@ export function clientTimeCsv(
       })
       .sort((a, b) => a.startAt.localeCompare(b.startAt))
       .map((e) => {
-        const invoice = invoiceByTaskId.get(e.taskId);
+        const invoice = invoiceByEntryId.get(e.id) ?? invoiceByTaskId.get(e.taskId);
         const seconds = entrySeconds(e);
         return [
           clientName,

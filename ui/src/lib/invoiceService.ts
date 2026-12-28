@@ -24,13 +24,18 @@ export interface InvoiceRecipient {
     city: string;
     country?: string;
   };
+  email?: string;
 }
 
 export interface InvoiceData {
   metadata: {
-    invoice_number: string;
-    invoice_date: { date: string };
-    due_date: { date: string };
+    invoice_number?: string;
+    invoice_date?: { date: string };
+    due_date?: { date: string };
+    // Stornorechnung statt der drei Felder oben
+    credit_note_number?: string;
+    date?: { date: string };
+    invoice_reference?: string;
     customer_number?: string;
     performance_period?: string;
     project_reference?: string;
@@ -47,7 +52,7 @@ export interface InvoiceData {
     vat_breakdown: { rate: { percentage: number }; base: { amount: number }; amount: { amount: number } }[];
     total: { amount: number };
   };
-  payment: {
+  payment?: {
     due_date: { date: string };
     bank_transfer_note?: string;
   };
@@ -67,41 +72,4 @@ export async function generateInvoice(
     replacePath: replacePath ?? null,
   });
   return result.path;
-}
-
-/**
- * Build a minimal InvoiceData from time entries and project info.
- * Caller fills in recipient + invoice metadata.
- */
-export function buildInvoiceItems(
-  timeEntries: { description: string; hours: number; hourlyRate: number }[]
-): InvoiceItem[] {
-  return timeEntries.map((entry, i) => {
-    const total = Math.round(entry.hours * entry.hourlyRate * 100) / 100;
-    return {
-      position: i + 1,
-      description: entry.description,
-      quantity: entry.hours,
-      unit: 'h',
-      vat_rate: { percentage: 19 },
-      unit_price: { amount: entry.hourlyRate },
-      total: { amount: total },
-    };
-  });
-}
-
-export function calcTotals(items: InvoiceItem[]): InvoiceData['totals'] {
-  const subtotal = items.reduce((s, item) => s + item.total.amount, 0);
-  const vatAmount = Math.round(subtotal * 0.19 * 100) / 100;
-  return {
-    subtotal: { amount: Math.round(subtotal * 100) / 100 },
-    vat_breakdown: [
-      {
-        rate: { percentage: 19 },
-        base: { amount: Math.round(subtotal * 100) / 100 },
-        amount: { amount: vatAmount },
-      },
-    ],
-    total: { amount: Math.round((subtotal + vatAmount) * 100) / 100 },
-  };
 }

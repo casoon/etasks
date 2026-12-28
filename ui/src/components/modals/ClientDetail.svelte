@@ -3,6 +3,7 @@
     import { onDestroy } from "svelte";
     import { addProject, updateClient } from "../../stores/projectStore";
     import type { Client, Invoice, Project } from "../../domain/types";
+    import { PROJECT_STATUS_LABELS } from "../../domain/types";
     import { formatDateDe, formatHm, today } from "../../domain/dateUtils";
     import { formatEuro } from "../../lib/invoiceMoney";
     import { displayStatus, invoiceGrossCents } from "../../lib/invoiceStatus";
@@ -24,7 +25,6 @@
     export let onExportCsv: () => void;
     export let onDelete: () => void;
 
-    const STATUS_LABELS = { active: "Aktiv", paused: "Pausiert", done: "Abgeschlossen" } as const;
 
     let editing = false;
     let creatingProject = false;
@@ -200,7 +200,7 @@
             <button class="et-row flex items-center gap-3 min-h-14 px-5 w-full text-left" on:click={() => onProjectOpen(p.id)}>
                 <span class="w-2.5 h-2.5 rounded-[3px] flex-shrink-0" style="background:{p.color}" aria-hidden="true"></span>
                 <span class="flex-1 font-semibold truncate">{p.name}</span>
-                {#if p.status !== "active"}<span class="et-badge">{STATUS_LABELS[p.status]}</span>{/if}
+                {#if p.status !== "active"}<span class="et-badge">{PROJECT_STATUS_LABELS[p.status]}</span>{/if}
                 {#if p.deadline}<span class="text-[13px]" style="color:var(--et-text-3)">Deadline {formatDateDe(p.deadline)}</span>{/if}
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--et-text-3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
             </button>

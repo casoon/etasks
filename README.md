@@ -16,10 +16,15 @@ A local-first productivity desktop app for focused daily planning, time tracking
 
 **Projects & Clients**
 - Project management with Kanban board per project
-- Client management with hourly rate; tracked time and billable appointments are imported into invoices at that rate
+- Client management with hourly rate
 - CSV export per client for invoicing
 - Project templates for recurring setups
-- **PDF status reports** generated locally via [renderreport](https://github.com/casoon/renderreport)
+- PDF status reports generated locally via [renderreport](https://github.com/casoon/renderreport)
+
+**Invoices & Offers**
+- Invoices from tracked time, billable appointments, project positions and a service catalog; what is already billed is marked
+- Issued invoices are locked and corrected with a cancellation invoice
+- PDF invoices and offers, optionally as e-invoice (ZUGFeRD), with support for the German small-business rule (§ 19 UStG)
 
 **Focus & Planning**
 - Pomodoro timer bound to tasks
@@ -40,8 +45,9 @@ A local-first productivity desktop app for focused daily planning, time tracking
 | Desktop shell | [Tauri v2](https://tauri.app) |
 | Frontend framework | [Astro 6](https://astro.build) + [Svelte 4](https://svelte.dev) |
 | State management | [nanostores](https://github.com/nanostores/nanostores) |
-| PDF report engine | [renderreport](https://github.com/casoon/renderreport) (Rust + Typst) |
-| Storage | SQLite per workspace (rusqlite), localStorage as UI cache |
+| PDF reports | [renderreport](https://github.com/casoon/renderreport) (Rust + Typst) |
+| PDF invoices and offers | [typstgen](https://crates.io/crates/typstgen) with the templates in `src-tauri/templates/` |
+| Storage | SQLite per workspace (rusqlite); localStorage only when the UI runs in a browser |
 | Tests | [vitest](https://vitest.dev) |
 
 ## Getting Started
@@ -51,21 +57,13 @@ A local-first productivity desktop app for focused daily planning, time tracking
 - [Node.js](https://nodejs.org) 22+
 - [Rust](https://rustup.rs) (stable)
 - [Tauri CLI](https://tauri.app/start/prerequisites/): `cargo install tauri-cli --version "^2"`
-- [renderreport](https://github.com/casoon/renderreport) cloned as a sibling directory:
-
-```
-GitHub/
-├── etasks/         ← this repo
-└── renderreport/   ← required for PDF reports
-```
 
 ### Setup
 
 ```bash
 # Install frontend dependencies
-npm install --prefix ui
+npm ci --legacy-peer-deps --prefix ui
 
-# Install root dependencies (optional — no longer needed with Tauri)
 # Generate app icons (already committed, only needed after icon changes)
 npm run icons
 ```
@@ -89,9 +87,9 @@ Produces a native macOS `.app` bundle in `src-tauri/target/release/bundle/`.
 ### Tests
 
 ```bash
-npm test
-# or
-npm run test --prefix ui
+npm test                          # UI
+npm run check --prefix ui         # Svelte type check
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Project Structure
@@ -101,11 +99,16 @@ etasks/
 ├── src-tauri/               # Tauri Rust backend
 │   ├── src/
 │   │   ├── commands/
+│   │   │   ├── config.rs    # Profile, workspaces, file dialogs
+│   │   │   ├── database.rs  # Schema and migrations
+│   │   │   ├── entities.rs  # Read and write the tables
 │   │   │   ├── export.rs    # File export, daily snapshots, import
+│   │   │   ├── invoice.rs   # Invoice, cancellation and offer PDFs
 │   │   │   ├── notification.rs
-│   │   │   └── report.rs    # PDF generation via renderreport
+│   │   │   └── report.rs    # Status report PDF
 │   │   ├── lib.rs
 │   │   └── main.rs
+│   ├── templates/           # Typst templates for invoices and offers
 │   ├── capabilities/
 │   └── tauri.conf.json
 ├── ui/                      # Astro + Svelte frontend
@@ -121,9 +124,9 @@ etasks/
 
 ## CI / Release
 
-**CI** runs on every push to `main`:
-- Tests (vitest) + Astro build
-- `cargo check` for the full Tauri + renderreport dependency tree
+**CI** runs on pull requests and every push to `main`:
+- Tests (vitest), type check and Astro build
+- `cargo check` for the Tauri core
 
 **Release builds** trigger automatically on version tags:
 

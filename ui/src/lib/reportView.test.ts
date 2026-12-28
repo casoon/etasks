@@ -68,7 +68,7 @@ describe('periods', () => {
 describe('text', () => {
   it('formats durations', () => {
     expect(formatDuration(0)).toBe('—');
-    expect(formatDuration(90)).toBe('1 h 30 min');
+    expect(formatDuration(90)).toBe('1 h 30');
     expect(formatDuration(120)).toBe('2 h');
   });
   it('groups by project with totals', () => {
@@ -76,7 +76,7 @@ describe('text', () => {
     const text = reportText(rows, 'Hansen', range.from, range.to);
     expect(text).toContain('Tätigkeitsbericht für Hansen');
     expect(text).toContain('Zeitraum: 01.11.2026 – 12.11.2026');
-    expect(text).toContain('  • 10.11.2026  Layout (1 h 30 min)');
+    expect(text).toContain('  • 10.11.2026  Layout (1 h 30)');
     expect(text).toContain('Gesamtaufwand: 2 h');
   });
 });

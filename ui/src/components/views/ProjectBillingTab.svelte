@@ -12,7 +12,7 @@
   } from '../../stores/billingStore';
   import { $tasks as tasksStore } from '../../stores/taskStore';
   import { toast } from '../../stores/toastStore';
-  import { isValidQuantity, isValidUnitPrice } from '../../lib/invoiceMoney';
+  import { formatEuro, isValidQuantity, isValidUnitPrice } from '../../lib/invoiceMoney';
   import type { BillingItem, BillingType, Project } from '../../domain/types';
 
   export let project: Project;
@@ -25,9 +25,6 @@
   $: projectTasks = $tasksStore.filter((t) => t.projectId === project.id && !t.recurrence);
 
   const TYPE_LABELS: Record<BillingType, string> = { hourly: 'Stundenbasiert', fixed: 'Festpreis', unit: 'Einheit' };
-
-  const euro = (cents: number) =>
-    (cents / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 
   interface Draft { title: string; billingType: BillingType; unitPriceEuro: string; quantity: string }
   const emptyDraft = (): Draft => ({ title: '', billingType: 'hourly', unitPriceEuro: '', quantity: '' });
@@ -153,7 +150,7 @@
         <span class="flex-[1_1_200px] font-semibold min-w-0 truncate">{item.title}</span>
         <span class="et-badge">{TYPE_LABELS[item.billingType]}</span>
         <span class="text-[13px] tabular-nums min-w-[110px] text-right">
-          {#if item.unitPriceCents != null}{#if item.billingType === 'unit' && item.quantity != null}{item.quantity.toLocaleString('de-DE')} × {/if}{euro(item.unitPriceCents)}{:else}<span style="color:var(--et-text-3)">kein Preis</span>{/if}
+          {#if item.unitPriceCents != null}{#if item.billingType === 'unit' && item.quantity != null}{item.quantity.toLocaleString('de-DE')} × {/if}{formatEuro(item.unitPriceCents)}{:else}<span style="color:var(--et-text-3)">kein Preis</span>{/if}
         </span>
         {#if unlocked}
           <span class="et-badge et-badge-green">Abrechenbar</span>

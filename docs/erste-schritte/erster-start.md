@@ -21,7 +21,10 @@ Rechnungszähler.
 
 Rechnungen und Angebote als PDF brauchen ein vollständiges Profil: Name, E-Mail, Firma, Adresse,
 Steuernummer und IBAN. Ein neues Profil ist leer, die Beispiele in den Feldern sind nur Platzhalter. Fehlt
-etwas, nennt die App beim Erzeugen, was. Das Profil liegt unter **Einstellungen › Profil**.
+etwas, nennt die App beim Erzeugen, was. Das Profil liegt unter **Einstellungen › Profil** und speichert
+Änderungen automatisch. Bankname, BIC, Zahlungsziel und Steuersatz stehen unter **Einstellungen › Rechnungen und
+Angebote**, ebenso die Optionen für [Kleinunternehmer und
+E-Rechnung](../../rechnungen-und-daten/rechnungen-und-angebote/#kleinunternehmer-nach--19-ustg).
 
 ## Der erste Tag
 

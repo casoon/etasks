@@ -38,6 +38,7 @@
     import SettingsView from "../views/SettingsView.svelte";
     import ReportView from "../views/ReportView.svelte";
     import ToastContainer from "../shared/ToastContainer.svelte";
+    import ConfirmDialog from "../shared/ConfirmDialog.svelte";
     import EnergyCheck from "../modals/EnergyCheck.svelte";
     import { pageReveal } from "../../lib/motionActions";
 
@@ -48,7 +49,32 @@
     let appReady = false;
     let configCorrupt = "";
     let missingWorkspace = "";
+    let loadError = "";
     let otherTenants: TenantInfo[] = [];
+
+    async function reachableTenants(tenants: TenantInfo[], except: string): Promise<TenantInfo[]> {
+        const others: TenantInfo[] = [];
+        for (const t of tenants) {
+            if (t.path !== except && (await command<boolean>("file_exists", { path: t.path }))) others.push(t);
+        }
+        return others;
+    }
+
+    async function openAtStart(path: string, tenants: TenantInfo[]) {
+        try {
+            await activateTenant(path);
+            missingWorkspace = "";
+            loadError = "";
+            showSetup = false;
+            logger.info("App bereit");
+        } catch (e) {
+            logger.error(`Arbeitsbereich nicht geladen: ${e}`);
+            otherTenants = await reachableTenants(tenants, path);
+            missingWorkspace = path;
+            loadError = String(e);
+            showSetup = true;
+        }
+    }
 
     onDestroy(() => {
         stopNotificationScheduler();
@@ -96,22 +122,14 @@
                         if (hasConfig && !dbExists) {
                             logger.warn(`DB nicht gefunden: ${config.active_tenant}`);
                             missingWorkspace = config.active_tenant!;
-                            const others: TenantInfo[] = [];
-                            for (const t of config.tenants) {
-                                if (t.path !== config.active_tenant && (await command<boolean>("file_exists", { path: t.path }))) {
-                                    others.push(t);
-                                }
-                            }
-                            otherTenants = others;
+                            otherTenants = await reachableTenants(config.tenants, config.active_tenant!);
                         } else {
                             logger.info("Erster Start — Setup-Wizard wird gezeigt");
                         }
                         showSetup = true;
                     } else {
                         logger.info(`Starte Tenant: ${config.active_tenant}`);
-                        await activateTenant(config.active_tenant!);
-                        showSetup = false;
-                        logger.info("App bereit");
+                        await openAtStart(config.active_tenant!, config.tenants);
                     }
                 } else {
                     initStores();
@@ -160,6 +178,7 @@
         try {
             await activateTenant(path);
             missingWorkspace = "";
+            loadError = "";
             showSetup = false;
         } catch (e) {
             toast(`Wechsel des Arbeitsbereichs fehlgeschlagen: ${e}`, "error", 6000);
@@ -225,13 +244,16 @@
 {/if}
 
 <ToastContainer />
+<ConfirmDialog />
 <EnergyCheck />
 
 {#if configCorrupt}
     <StartupProblem kind="config-corrupt" message={configCorrupt} onReset={onResetConfig} />
 {:else if showSetup && missingWorkspace}
     <StartupProblem
-        kind="workspace-missing"
+        kind={loadError ? "load-failed" : "workspace-missing"}
+        message={loadError}
+        onRetry={() => openAtStart(missingWorkspace, otherTenants)}
         missingPath={missingWorkspace}
         tenants={otherTenants}
         onChoose={onChooseWorkspace}

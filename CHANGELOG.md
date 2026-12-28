@@ -7,6 +7,11 @@ All notable changes to eTasks are listed here. eTasks follows
 
 ### Added
 
+- **Invoices:** "Rechnung stornieren" creates a cancellation invoice with its own number; once it is marked as sent, both invoices count as cancelled and their time, appointments and positions can be billed again.
+- **Invoices:** time, appointments and project positions that are already on an invoice are marked and left out of the import; billing a position again asks first.
+- **Invoices:** Kleinunternehmer (§ 19 UStG) as a profile option: no VAT on invoices and offers, with the required note in the PDF.
+- **Invoices:** optional e-invoice: the invoice PDF then contains the ZUGFeRD data (`factur-x.xml`).
+- **Time tracking:** entries past midnight: an end time before the start counts as the next day and is shown with its duration.
 - **Navigation:** new sidebar with groups (Planen, Arbeiten, Abrechnen), "Neue Aufgabe" button, running-timer pill, open-invoice counter and a "Gesichert" backup status; new Übersicht page and a "Heute" area with the steps Planen, Arbeiten and Abschließen.
 - **Heute:** the day header has previous day, "Heute" and next day; the whole day (plan, work, close) follows the chosen date. The running timer with a stop button is shown in the header.
 - **Heute · Planen:** the pool is grouped by project with the filters Fokus-Projekte, Alle and Wiederkehrend; the Heute column shows a capacity bar, Top 3 stars and a time slot mark per task.
@@ -25,6 +30,13 @@ All notable changes to eTasks are listed here. eTasks follows
 
 ### Changed
 
+- **Invoices:** a sent or paid invoice is locked and cannot be deleted; correct it with a cancellation. "Als gesendet markieren" needs a complete checklist, now including the Leistungszeitraum, and in the desktop app a current PDF.
+- **Invoices:** invoice, offer and cancellation PDFs use new templates that ship with the app.
+- **Einstellungen:** the profile saves automatically; a field with an error keeps its stored value until it is corrected.
+- **Fokus:** the timer and the task list use the current design, with larger buttons that are visible without hovering.
+- **Texts:** durations have one format everywhere (`2 h 25`, `45 min`).
+- **Storage:** appointments and week plans have their own database tables and are moved on the first start. Older versions of eTasks cannot open the database afterwards.
+- **Planning:** the time slot of a task is stored only in the task, so list, calendar and Tagesplan always agree.
 - **Pages:** the project site uses the current shared theme (0.30.4).
 - **Dialogs:** Neue Aufgabe, the forgotten-timer dialog, the energy check, the template picker, the toasts, the Pomodoro buttons, the empty state, the setup wizard and the startup problem screens use the new tokens and shared buttons and fields; emoji and Unicode symbols are SVG icons, fields have labels and buttons are at least 44 px.
 - **Window:** the minimum window width is 1100 px.
@@ -57,6 +69,17 @@ All notable changes to eTasks are listed here. eTasks follows
 
 ### Fixed
 
+- **Dialogs:** deleting, resetting an invoice to draft and importing a backup wait for the answer; in the desktop app they ran without it.
+- **Design:** the app is readable when the system uses dark mode.
+- **Design:** the desktop app applies all colors and column layouts again; its content security policy blocked part of the styles, so the rows in Zeiten were stacked.
+- **Workspaces:** if a workspace cannot be read completely, the app stops with a message instead of showing it partly and writing that state back.
+- **Persistence:** the desktop app no longer fails to save when the browser storage is full.
+- **Invoices:** the PDF leaves out the BIC and the bank line when they are not set and no longer prints a retention-of-title clause ([#81](https://github.com/casoon/etasks/issues/81)).
+- **Planning:** changing the duration of a scheduled task resizes its calendar block, and dropping a task on the calendar of another day schedules it on that day.
+- **Recurring tasks:** an instance added by hand no longer copies the time slot, Top 3 rank and tracked time of the template.
+- **Notifications:** the daily close reminder also comes when the computer was asleep at the set time.
+- **Accessibility:** "Neue Aufgabe" keeps the keyboard focus inside the dialog and returns it afterwards; the calendar can be scrolled with the keyboard; tracked blocks in the Tagesplan have enough contrast; the step bar wraps in narrow windows.
+- **Woche:** long project names no longer run over the edge.
 - **Build:** the production UI starts again; the manual view/modal chunk split caused a circular chunk and the main view never rendered in release builds.
 - **Reports:** the project report PDF shows German status labels (Aktiv, Backlog, Erledigt) instead of raw `active` / `todo`.
 - **Profile:** the tax number placeholder no longer suggests `DE123456789`, which counts as a missing legacy sample value for PDFs.

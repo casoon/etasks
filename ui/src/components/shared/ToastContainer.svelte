@@ -22,6 +22,7 @@
 
 <div
   class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"
+  role="region"
   aria-live="polite"
   aria-label="Benachrichtigungen"
 >
@@ -35,7 +36,7 @@
         class="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center border {colors[t.type]}"
         aria-hidden="true"
       ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d={icons[t.type]}></path></svg></span>
-      <span class="flex-1 text-primary">{t.message}</span>
+      <span class="flex-1 min-w-0 text-primary [overflow-wrap:anywhere]">{t.message}</span>
       <button
         on:click={() => dismissToast(t.id)}
         class="et-btn et-btn-ghost et-btn-icon et-btn-sm flex-shrink-0"

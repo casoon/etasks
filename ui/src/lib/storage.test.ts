@@ -75,34 +75,37 @@ describe("syncFromDatabase", () => {
     }) as never);
   }
 
-  it("drops KV data of the previous workspace but keeps UI prefs", async () => {
-    store.set("etasks:termine", '[{"id":"a"}]');
-    store.set("etasks:weekPlans", "[1]");
-    store.set("etasks:exportMeta", '{"lastSnapshotDate":"2026-01-01"}');
+  it("replaces the data of the previous workspace, keeps UI prefs and clears the old mirror", async () => {
+    store.set("etasks:tasks", '[{"id":"mirror"}]');
     store.set("etasks:kanban:collapsed:x", "1");
-    mockDb([], { "etasks:termine": '[{"id":"b"}]' });
-    const { syncFromDatabase } = await import("./storage");
+    const { syncFromDatabase, storageGet, KEYS } = await import("./storage");
+    mockDb([], { "etasks:exportMeta": '{"v":1}', "etasks:old": "[1]" });
+    await syncFromDatabase();
+    mockDb([], { "etasks:exportMeta": '{"v":2}' });
 
     await syncFromDatabase();
 
-    expect(store.get("etasks:termine")).toBe('[{"id":"b"}]');
-    expect(store.has("etasks:weekPlans")).toBe(false);
-    expect(store.has("etasks:exportMeta")).toBe(false);
-    expect(store.get("etasks:kanban:collapsed:x")).toBe("1");
-    expect(store.get("etasks:tasks")).toBe("[]");
-    expect(toast).not.toHaveBeenCalled();
+    expect(storageGet(KEYS.exportMeta)).toEqual({ v: 2 });
+    expect(storageGet("etasks:old")).toBeNull();
+    expect(storageGet(KEYS.tasks)).toEqual([]);
+    expect([...store.keys()]).toEqual(["etasks:kanban:collapsed:x"]);
   });
 
-  it("surfaces a failing list command and does not keep old rows", async () => {
-    store.set("etasks:tasks", '[{"id":"old"}]');
-    mockDb(["list_tasks"]);
-    const { syncFromDatabase } = await import("./storage");
+  it.each(["list_tasks", "db_all_keys", "db_get"])("throws and keeps the loaded data when %s fails", async (failing) => {
+    const { syncFromDatabase, storageGet, storageSet, KEYS } = await import("./storage");
+    storageSet(KEYS.tasks, [{ id: "loaded" }]);
+    mockDb([failing], { "etasks:exportMeta": "{}" });
 
-    await syncFromDatabase();
+    await expect(syncFromDatabase()).rejects.toThrow("boom");
 
-    expect(store.has("etasks:tasks")).toBe(false);
-    expect(store.get("etasks:projects")).toBe("[]");
-    expect(toast).toHaveBeenCalledWith(expect.any(String), "error", 6000);
+    expect(storageGet(KEYS.tasks)).toEqual([{ id: "loaded" }]);
+  });
+
+  it("does not depend on localStorage in the desktop app", async () => {
+    const { storageGet, storageSet, KEYS } = await import("./storage");
+    storageSet(KEYS.tasks, [{ id: "t" }]);
+    expect(storageGet(KEYS.tasks)).toEqual([{ id: "t" }]);
+    expect(store.size).toBe(0);
   });
 });
 
@@ -118,8 +121,8 @@ describe("DB write failures", () => {
     const { storageSet, storageRemove, KEYS } = await import("./storage");
 
     storageSet(KEYS.exportMeta, { a: 1 });
-    storageSet(KEYS.weekPlans, []);
-    storageRemove(KEYS.termine);
+    storageSet(KEYS.exportMeta, { a: 2 });
+    storageRemove(KEYS.exportMeta);
     await new Promise((r) => setTimeout(r, 0));
 
     expect(error).toHaveBeenCalledTimes(3);

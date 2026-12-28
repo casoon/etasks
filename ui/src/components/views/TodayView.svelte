@@ -11,11 +11,11 @@
   import { $mitTaskIds as mitTaskIdsStore, $dailyIntention as intentionStore, setIntention } from '../../stores/planningStore';
   import { $projects as projectsStore } from '../../stores/projectStore';
   import { openToday } from '../../stores/uiStore';
-  import { $todayBlocks as todayBlocksStore, moveBlock } from '../../stores/calendarStore';
+  import { $blocks as blocksStore, scheduleTask } from '../../stores/calendarStore';
   import { $termine as termineStore } from '../../stores/terminStore';
   import { dayHourRange } from '../../domain/calendarService';
   import { $bridgeTimeEntries as timeEntriesStore } from '../../stores/coreBridge';
-  import { entrySeconds, formatHm, toDateKeyFromIso, today } from '../../domain/dateUtils';
+  import { entrySeconds, formatHm, formatTime, toDateKeyFromIso, today } from '../../domain/dateUtils';
   import { loadNotes } from '../../lib/db';
   import type { Task } from '../../domain/types';
   import TimerButton from '../widgets/TimerButton.svelte';
@@ -25,7 +25,7 @@
   $: mitIds = $mitTaskIdsStore;
   $: projects = $projectsStore;
   $: projectMap = new Map(projects.map(p => [p.id, p]));
-  $: todayBlocks = $todayBlocksStore;
+  $: freeBlocks = $blocksStore.filter(b => b.date === activeDate);
   $: allTimeEntries = $timeEntriesStore;
   $: activeDate = $activeDateStore;
   $: isToday = activeDate === today();
@@ -85,14 +85,13 @@
   let CAL_START_H = 8;
   let CAL_END_H   = 18;
   const HOUR_PX     = 56;
-  const toHM = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   // Widen the grid for appointments, scheduled tasks and captured time outside 08–18
   $: rangeItems = [
     ...todayTermine,
-    ...tasks.filter(t => t.scheduledStart).map(t => ({ startTime: toHM(t.scheduledStart!), durationMinutes: t.estimatedMinutes ?? 30 })),
+    ...tasks.filter(t => t.scheduledStart).map(t => ({ startTime: formatTime(t.scheduledStart!), durationMinutes: t.estimatedMinutes ?? 30 })),
     ...allTimeEntries
       .filter(e => e.startAt && toDateKeyFromIso(e.startAt) === activeDate)
-      .map(e => ({ startTime: toHM(e.startAt), durationMinutes: Math.max(1, Math.round(entrySeconds(e) / 60)) })),
+      .map(e => ({ startTime: formatTime(e.startAt), durationMinutes: Math.max(1, Math.round(entrySeconds(e) / 60)) })),
   ];
   $: ({ start: CAL_START_H, end: CAL_END_H } = dayHourRange(8, 18, rangeItems));
   $: TOTAL_PX = (CAL_END_H - CAL_START_H) * HOUR_PX;
@@ -187,9 +186,7 @@
     const newMin = Math.max(CAL_START_H * 60, Math.min((CAL_END_H - 0.25) * 60, rawMin));
     const newStart = new Date(activeDate + 'T00:00:00');
     newStart.setHours(Math.floor(newMin / 60), newMin % 60, 0, 0);
-    updateTask(dragging.taskId, { scheduledStart: newStart.toISOString(), plannedDate: activeDate });
-    const block = todayBlocks.find(b => b.taskId === dragging!.taskId);
-    if (block) moveBlock(block.id, newStart);
+    scheduleTask(dragging.taskId, newStart, activeDate);
     dragging = null;
   }
 
@@ -212,10 +209,8 @@
     return m >= CAL_START_H * 60 && m < CAL_END_H * 60;
   });
 
-  // CalendarBlocks within range
-  $: visibleBlocks = todayBlocks.filter(b => {
-    // Blocks of scheduled tasks are already drawn as task blocks
-    if (b.taskId && tasks.some(t => t.id === b.taskId && t.scheduledStart)) return false;
+  // Blocks without a task within range
+  $: visibleBlocks = freeBlocks.filter(b => {
     const m = parseTimeToMinutes(b.start);
     return m >= CAL_START_H * 60 && m < CAL_END_H * 60;
   });
@@ -502,7 +497,7 @@
           {@const col = (taskForEntry ? projectColor(taskForEntry) : null) ?? 'var(--et-accent)'}
           <div
             class="absolute rounded-[7px] px-2 py-1 overflow-hidden cursor-default select-none box-border"
-            style="top:{top}px; height:{height}px; left:calc(50% + 2px); right:0; background:{col}; color:#fff"
+            style="top:{top}px; height:{height}px; left:calc(50% + 2px); right:0; background:color-mix(in srgb, {col} 70%, black); color:#fff"
             title="{taskForEntry?.title ?? 'Zeiterfassung'} (erfasst)"
           >
             {#if height >= 28}

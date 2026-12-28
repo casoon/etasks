@@ -8,7 +8,8 @@
   import { $navItem as navItemStore, openToday } from '../../stores/uiStore';
   import { isoWeekNumber, toDateKey } from '../../domain/dateUtils';
   import { formatEuro } from '../../lib/invoiceMoney';
-  import { DISPLAY_STATUS_LABEL, openSummary } from '../../lib/invoiceStatus';
+  import { openSummary } from '../../lib/invoiceStatus';
+  import InvoiceStatusBadge from '../modals/InvoiceStatusBadge.svelte';
   import {
     activeProjectRows,
     openInvoiceRows,
@@ -45,7 +46,6 @@
   $: projects = activeProjectRows($projectsStore, $clientsStore, tasks, entries, todayKey, nowMs);
   $: invoiceRows = openInvoiceRows(invoices, $clientsStore, todayKey);
 
-  const STATUS_BADGE = { overdue: 'et-badge-red', sent: 'et-badge-blue', draft: '', paid: 'et-badge-green' } as const;
 
   function openProject(id: string) {
     selectedProjectIdStore.set(id);
@@ -178,7 +178,7 @@
               <span class="font-semibold truncate">{inv.number}</span>
               <span class="text-[12px] truncate" style="color:var(--et-text-3)">{inv.clientName}</span>
             </span>
-            <span class="et-badge {STATUS_BADGE[inv.status]}">{DISPLAY_STATUS_LABEL[inv.status]}</span>
+            <InvoiceStatusBadge status={inv.status} />
             <span class="font-semibold tabular-nums">{formatEuro(inv.cents)}</span>
           </button>
         {:else}

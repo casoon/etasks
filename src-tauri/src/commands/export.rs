@@ -1,8 +1,8 @@
-use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::Manager;
 
+use crate::commands::entities;
 use crate::commands::fsutil::{free_path, plain_file_name};
 use crate::state::DbState;
 
@@ -37,7 +37,7 @@ pub struct SnapshotImportPayload {
     pub day_plans: Option<Vec<Value>>,
     #[serde(default)]
     pub invoices: Option<Vec<Value>>,
-    // Stored in the kv table; absent in backups from older versions.
+    // Absent in backups from older versions.
     #[serde(default)]
     pub termine: Option<Vec<Value>>,
     #[serde(default)]
@@ -189,222 +189,56 @@ pub fn import_snapshot(
     payload: SnapshotImportPayload,
 ) -> Result<(), String> {
     let mut guard = state.lock();
-    let conn = guard.as_mut().ok_or("Keine Datenbank geöffnet")?;
+    import_payload(guard.as_mut().ok_or("Keine Datenbank geöffnet")?, payload)
+}
+
+/// Replaces the lists contained in the payload, all in one transaction.
+fn import_payload(conn: &mut rusqlite::Connection, payload: SnapshotImportPayload) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let clear = |table: &str| {
+        tx.execute(&format!("DELETE FROM {table}"), []).map_err(|e| e.to_string())
+    };
 
-    for (present, table) in [
-        (payload.billing_item_tasks.is_some(), "billing_item_tasks"),
-        (payload.billing_items.is_some(), "billing_items"),
-        (payload.invoices.is_some(), "invoices"),
-        (payload.time_entries.is_some(), "time_entries"),
-        (payload.blocks.is_some(), "calendar_blocks"),
-        (payload.goals.is_some(), "weekly_goals"),
-        (payload.notes.is_some(), "daily_notes"),
-        (payload.day_plans.is_some(), "day_plans"),
-        (payload.templates.is_some(), "project_templates"),
-        (payload.services.is_some(), "services"),
-        (payload.projects.is_some(), "projects"),
-        (payload.clients.is_some(), "clients"),
-        (payload.tasks.is_some(), "tasks"),
+    for (table, list) in [
+        (&entities::TASKS, payload.tasks),
+        (&entities::CLIENTS, payload.clients),
+        (&entities::PROJECTS, payload.projects),
+        (&entities::SERVICES, payload.services),
+        (&entities::BILLING_ITEMS, payload.billing_items),
+        (&entities::TIME_ENTRIES, payload.time_entries),
+        (&entities::CALENDAR_BLOCKS, payload.blocks),
+        (&entities::WEEKLY_GOALS, payload.goals),
+        (&entities::WEEK_PLANS, payload.week_plans),
+        (&entities::DAILY_NOTES, payload.notes),
+        (&entities::PROJECT_TEMPLATES, payload.templates),
+        (&entities::INVOICES, payload.invoices),
+        (&entities::TERMINE, payload.termine),
     ] {
-        if present {
-            tx.execute(&format!("DELETE FROM {table}"), [])
-                .map_err(|e| e.to_string())?;
+        let Some(list) = list else { continue };
+        clear(table.name)?;
+        for item in &list {
+            entities::upsert(&tx, table, item)?;
         }
     }
 
-    for task in payload.tasks.unwrap_or_default() {
-        let id = task["id"].as_str().ok_or("task: missing id")?;
-        let data = serde_json::to_string(&task).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO tasks (id, data, planned_date, status, project_id)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                id,
-                data,
-                task["plannedDate"].as_str(),
-                task["status"].as_str(),
-                task["projectId"].as_str()
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for client in payload.clients.unwrap_or_default() {
-        let id = client["id"].as_str().ok_or("client: missing id")?;
-        let data = serde_json::to_string(&client).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO clients (id, data) VALUES (?1, ?2)",
-            params![id, data],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for project in payload.projects.unwrap_or_default() {
-        let id = project["id"].as_str().ok_or("project: missing id")?;
-        let data = serde_json::to_string(&project).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO projects (id, data, client_id, status)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![
-                id,
-                data,
-                project["clientId"].as_str(),
-                project["status"].as_str()
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for service in payload.services.unwrap_or_default() {
-        let id = service["id"].as_str().ok_or("service: missing id")?;
-        let data = serde_json::to_string(&service).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO services (id, data) VALUES (?1, ?2)",
-            params![id, data],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for item in payload.billing_items.unwrap_or_default() {
-        let id = item["id"].as_str().ok_or("billing_item: missing id")?;
-        let project_id = item["projectId"]
-            .as_str()
-            .ok_or("billing_item: missing projectId")?;
-        let data = serde_json::to_string(&item).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO billing_items (id, data, project_id)
-             VALUES (?1, ?2, ?3)",
-            params![id, data, project_id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for link in payload.billing_item_tasks.unwrap_or_default() {
-        let billing_item_id = link["billingItemId"]
-            .as_str()
-            .ok_or("billing_item_task: missing billingItemId")?;
-        let task_id = link["taskId"]
-            .as_str()
-            .ok_or("billing_item_task: missing taskId")?;
-        let created_at = link["createdAt"]
-            .as_str()
-            .ok_or("billing_item_task: missing createdAt")?;
-        tx.execute(
-            "INSERT INTO billing_item_tasks (billing_item_id, task_id, created_at)
-             VALUES (?1, ?2, ?3)",
-            params![billing_item_id, task_id, created_at],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for entry in payload.time_entries.unwrap_or_default() {
-        let id = entry["id"].as_str().ok_or("time_entry: missing id")?;
-        let data = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
-        let is_running: i32 = if entry["isRunning"].as_bool().unwrap_or(false) {
-            1
-        } else {
-            0
-        };
-        tx.execute(
-            "INSERT INTO time_entries (id, data, task_id, is_running)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![id, data, entry["taskId"].as_str(), is_running],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for plan in payload.day_plans.unwrap_or_default() {
-        let id = plan["id"].as_str().ok_or("day_plan: missing id")?;
-        let date = plan["date"].as_str().ok_or("day_plan: missing date")?;
-        let data = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO day_plans (id, data, date)
-             VALUES (?1, ?2, ?3)",
-            params![id, data, date],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for block in payload.blocks.unwrap_or_default() {
-        let id = block["id"].as_str().ok_or("block: missing id")?;
-        let data = serde_json::to_string(&block).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO calendar_blocks (id, data, date, task_id)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![id, data, block["date"].as_str(), block["taskId"].as_str()],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for goal in payload.goals.unwrap_or_default() {
-        let id = goal["id"].as_str().ok_or("goal: missing id")?;
-        let data = serde_json::to_string(&goal).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO weekly_goals (id, data, week_start)
-             VALUES (?1, ?2, ?3)",
-            params![id, data, goal["weekStart"].as_str()],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for note in payload.notes.unwrap_or_default() {
-        let date = note["date"].as_str().ok_or("note: missing date")?;
-        let data = serde_json::to_string(&note).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO daily_notes (date, data) VALUES (?1, ?2)",
-            params![date, data],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for template in payload.templates.unwrap_or_default() {
-        let id = template["id"].as_str().ok_or("template: missing id")?;
-        let data = serde_json::to_string(&template).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO project_templates (id, data) VALUES (?1, ?2)",
-            params![id, data],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for invoice in payload.invoices.unwrap_or_default() {
-        let id = invoice["id"].as_str().ok_or("invoice: missing id")?;
-        let data = serde_json::to_string(&invoice).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO invoices (id, data, client_id, status, invoice_number)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                id,
-                data,
-                invoice["clientId"].as_str(),
-                invoice["status"].as_str(),
-                invoice["invoiceNumber"].as_str()
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-
-    for (key, list) in [
-        ("etasks:termine", payload.termine),
-        ("etasks:weekPlans", payload.week_plans),
-    ] {
-        if let Some(list) = list {
-            let value = serde_json::to_string(&list).map_err(|e| e.to_string())?;
-            tx.execute(
-                "INSERT INTO kv (key, value, updated_at)
-                 VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-                 ON CONFLICT(key) DO UPDATE
-                   SET value = excluded.value,
-                       updated_at = excluded.updated_at",
-                params![key, value],
-            )
-            .map_err(|e| e.to_string())?;
+    if let Some(plans) = payload.day_plans {
+        clear("day_plans")?;
+        for plan in &plans {
+            entities::upsert_day_plan_in(&tx, plan)?;
         }
     }
 
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(())
+    if let Some(links) = payload.billing_item_tasks {
+        clear("billing_item_tasks")?;
+        for link in &links {
+            let field = |name: &str| {
+                link[name].as_str().ok_or_else(|| format!("billing_item_task: missing {name}"))
+            };
+            entities::link_task(&tx, field("billingItemId")?, field("taskId")?, field("createdAt")?)?;
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -484,5 +318,36 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_replaces_contained_lists_and_rolls_back_on_error() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::commands::database::init_schema(&mut conn).unwrap();
+        let import = |conn: &mut rusqlite::Connection, json: Value| {
+            import_payload(conn, serde_json::from_value(json).unwrap())
+        };
+        let ids = |conn: &rusqlite::Connection, table: &str| -> Vec<String> {
+            conn.prepare(&format!("SELECT id FROM {table} ORDER BY id"))
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        import(&mut conn, serde_json::json!({
+            "tasks": [{"id": "t1"}],
+            "termine": [{"id": "m1", "date": "2026-11-12"}],
+            "dayPlans": [{"id": "d1", "date": "2026-11-12"}],
+            "billingItemTasks": [{"billingItemId": "b", "taskId": "t1", "createdAt": "x"}],
+        }))
+        .unwrap();
+        import(&mut conn, serde_json::json!({"tasks": [{"id": "t2"}]})).unwrap();
+        assert_eq!(ids(&conn, "tasks"), vec!["t2"]);
+        assert_eq!(ids(&conn, "termine"), vec!["m1"]);
+        assert_eq!(ids(&conn, "day_plans"), vec!["d1"]);
+
+        assert!(import(&mut conn, serde_json::json!({"tasks": [], "termine": [{"date": "x"}]})).is_err());
+        assert_eq!(ids(&conn, "tasks"), vec!["t2"]);
     }
 }

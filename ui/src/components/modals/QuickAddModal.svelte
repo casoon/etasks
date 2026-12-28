@@ -1,6 +1,5 @@
 <!-- @core -->
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
   import { $quickAddOpen as openStore, $quickAddProjectId as projectIdStore } from '../../stores/uiStore';
   import { $projects as projectsStore } from '../../stores/projectStore';
   import { quickAddShortcutLabel } from '../../lib/platform';
@@ -10,6 +9,7 @@
   let duration = 30;
   let projectId = '';
   let inputEl: HTMLInputElement;
+  let dialog: HTMLDialogElement;
 
   $: open = $openStore;
   $: projects = $projectsStore;
@@ -17,13 +17,16 @@
 
   // Nur beim Öffnen zurücksetzen, nicht bei jeder Eingabe (sonst wird `title` sofort wieder geleert).
   let wasOpen = false;
-  $: if (open !== wasOpen) {
+  $: if (dialog && open !== wasOpen) {
     wasOpen = open;
     if (open) {
+      dialog.showModal();
       title = '';
       duration = 30;
       projectId = $projectIdStore ?? '';
-      setTimeout(() => inputEl?.focus(), 50);
+      inputEl.focus();
+    } else {
+      dialog.close();
     }
   }
 
@@ -35,32 +38,21 @@
     openStore.set(false);
   }
 
-  function handleOverlayClick(e: MouseEvent) {
-    if (e.target === e.currentTarget) openStore.set(false);
+  /** A click on the backdrop has the dialog itself as target. */
+  function handleBackdropClick(e: MouseEvent) {
+    if (e.target === dialog) openStore.set(false);
   }
-
-  function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') openStore.set(false);
-  }
-
-  onMount(() => document.addEventListener('keydown', onKey));
-  onDestroy(() => document.removeEventListener('keydown', onKey));
 </script>
 
-{#if open}
-<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-<div
-  class="fixed inset-0 flex items-start justify-center pt-[20vh] z-[100]"
-  style="background:rgba(28,27,25,0.45)"
-  on:click={handleOverlayClick}
+<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
+<dialog
+  bind:this={dialog}
+  class="et-dialog"
+  style="width:520px"
+  aria-labelledby="quick-add-title"
+  on:click={handleBackdropClick}
+  on:close={() => openStore.set(false)}
 >
-  <div
-    class="w-[520px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px]"
-    style="background:var(--et-surface);border:1px solid var(--et-border);box-shadow:var(--et-shadow-overlay)"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="quick-add-title"
-  >
     <h2 id="quick-add-title" class="et-th px-4 py-2.5" style="border-bottom:1px solid var(--et-border-subtle)">Neue Aufgabe <span class="normal-case tracking-normal font-medium">· {quickAddShortcutLabel()}</span></h2>
     <form on:submit={handleSubmit}>
       <label class="sr-only" for="quick-add-title-input">Titel der Aufgabe</label>
@@ -97,6 +89,4 @@
         </button>
       </div>
     </form>
-  </div>
-</div>
-{/if}
+</dialog>

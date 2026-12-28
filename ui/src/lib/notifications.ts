@@ -39,7 +39,3 @@ export function notifyPomodoroComplete(taskTitle?: string): void {
     : 'Pomodoro abgeschlossen – mach eine kurze Pause.';
   notify('Fokus-Session beendet ✓', body);
 }
-
-export function notifyTaskDue(taskTitle: string): void {
-  notify('Aufgabe fällig', `„${taskTitle}" steht jetzt an.`);
-}

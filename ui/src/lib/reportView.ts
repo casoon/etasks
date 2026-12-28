@@ -1,7 +1,7 @@
 // @module:reporting
 // Bericht-Seite: Zeilen aus Aufgaben, Zeit und Terminen, Zeitraum-Schnellwahl und Kopiertext.
 import type { Client, Project, Task, TimeEntry, Termin } from '../domain/types';
-import { formatDateDe, getWeekRange, toDateKey, addDaysToKey } from '../domain/dateUtils';
+import { formatDateDe, formatHm, getWeekRange, toDateKey, addDaysToKey } from '../domain/dateUtils';
 import { buildReportRows, buildTerminRows } from './reportService';
 
 export interface ViewRow {
@@ -80,14 +80,9 @@ export function reportTotals(rows: readonly ViewRow[]) {
   };
 }
 
-/** `1 h 30 min`, `45 min`, `2 h`; `—` ohne Zeit. */
+/** Wie formatHm; `—` ohne Zeit. */
 export function formatDuration(minutes: number): string {
-  if (!minutes) return '—';
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m} min`;
-  if (m === 0) return `${h} h`;
-  return `${h} h ${m} min`;
+  return minutes ? formatHm(minutes) : '—';
 }
 
 export type PeriodPreset = 'week' | 'last-week' | 'month' | 'custom';

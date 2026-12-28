@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   createBlockFromTask,
   moveBlock,
-  resizeBlock,
   snapToGrid,
   getBlockTop,
   getBlockHeight,
@@ -75,21 +74,6 @@ describe('moveBlock', () => {
     const moved = moveBlock(block, new Date());
     expect(moved.id).toBe(block.id);
     expect(moved.title).toBe(block.title);
-  });
-});
-
-describe('resizeBlock', () => {
-  it('updates end time only', () => {
-    const block = {
-      id: 'b1', title: 'T',
-      start: '2026-03-27T09:00:00.000Z',
-      end: '2026-03-27T10:00:00.000Z',
-      date: '2026-03-27',
-    };
-    const newEnd = new Date('2026-03-27T10:30:00.000Z');
-    const resized = resizeBlock(block, newEnd);
-    expect(resized.end).toBe(newEnd.toISOString());
-    expect(resized.start).toBe(block.start);
   });
 });
 

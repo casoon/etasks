@@ -13,7 +13,7 @@ let shutdownInterval: ReturnType<typeof setInterval> | null = null;
 let breakInterval: ReturnType<typeof setInterval> | null = null;
 let lastBreakAt = Date.now();
 
-// Track which day + HH:MM we already fired shutdown for (prevent double-fire within same minute, re-arm daily)
+// Day + configured time the reminder was sent for: once a day, again when the time is changed.
 let lastShutdownFired = "";
 
 function nowHHMM(): string {
@@ -26,9 +26,9 @@ function checkShutdown() {
   const shutdownTime = profile?.shutdown_time?.trim();
   if (!shutdownTime) return;
 
-  const now = nowHHMM();
-  const firedKey = `${new Date().toDateString()} ${now}`;
-  if (now === shutdownTime && lastShutdownFired !== firedKey) {
+  // Not only in the exact minute: timers pause while the computer sleeps or the window is hidden.
+  const firedKey = `${new Date().toDateString()} ${shutdownTime}`;
+  if (nowHHMM() >= shutdownTime && lastShutdownFired !== firedKey) {
     lastShutdownFired = firedKey;
     notify(
       "Tagesabschluss",

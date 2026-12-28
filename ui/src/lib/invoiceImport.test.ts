@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { BillingItem, TimeEntry, Termin } from "../domain/types";
+import type { BillingItem, Invoice, InvoiceLineItem, TimeEntry, Termin } from "../domain/types";
 import { calcInvoiceTotals } from "./invoiceMoney";
 import {
   billableTermineForClient,
+  billedReferences,
   billingItemToLineItem,
   termineToLineItem,
   minutesToQuarterHours,
   trackedTimeByProject,
   trackedTimeToLineItem,
+  withoutSources,
 } from "./invoiceImport";
 
 const item = (patch: Partial<BillingItem>): BillingItem => ({
@@ -64,6 +66,13 @@ describe("trackedTimeByProject", () => {
     expect(rows.map((r) => [r.projectName, r.minutes])).toEqual([["A-Projekt", 45], ["B-Projekt", 90]]);
     expect(rows[1].tasks).toEqual([{ taskId: "t1", minutes: 90 }]);
   });
+  it("leaves out entries that are already on an invoice", () => {
+    const rows = trackedTimeByProject(entries, () => undefined, projects, "c1", "2026-11-01", "2026-11-30", new Set(["1", "3"]));
+    expect(rows.map((r) => [r.projectName, r.minutes, r.billedMinutes, r.entryIds])).toEqual([
+      ["A-Projekt", 0, 45, []],
+      ["B-Projekt", 30, 60, ["2"]],
+    ]);
+  });
   it("builds a line item with the hourly rate and exact sums", () => {
     const [, row] = trackedTimeByProject(entries, () => undefined, projects, "c1", "2026-11-01", "2026-11-30");
     const li = trackedTimeToLineItem(row, 87.5, 19, "2026-11-01", "2026-11-30");
@@ -88,12 +97,41 @@ describe("billableTermineForClient", () => {
       termin({ id: "m4", projectId: "p2" }),
       termin({ id: "m5", date: "2026-04-01" }),
     ];
-    expect(billableTermineForClient(termine, projects, "c1", "2026-03-01", "2026-03-31")).toEqual({ count: 2, minutes: 90 });
+    expect(billableTermineForClient(termine, projects, "c1", "2026-03-01", "2026-03-31")).toEqual({
+      count: 2, minutes: 90, terminIds: ["m1", "m2"], billedCount: 0,
+    });
+    expect(
+      billableTermineForClient(termine, projects, "c1", "2026-03-01", "2026-03-31", new Set(["m1"])),
+    ).toEqual({ count: 1, minutes: 30, terminIds: ["m2"], billedCount: 1 });
   });
 
   it("builds a line item at the hourly rate", () => {
-    expect(termineToLineItem({ count: 2, minutes: 90 }, 80, 19, "", "")).toMatchObject({
+    expect(termineToLineItem({ count: 2, minutes: 90, terminIds: ["m1", "m2"], billedCount: 0 }, 80, 19, "", "")).toMatchObject({
       name: "Termine", unit: "Stunde", unitPrice: 80, quantity: 1.5, vatRate: 19,
     });
+  });
+});
+
+describe("billedReferences", () => {
+  const line = (patch: Partial<InvoiceLineItem>): InvoiceLineItem => ({
+    id: "l", name: "", description: "", unit: "Stunde", unitPrice: 1, quantity: 1, vatRate: 19, taskIds: ["t1"], ...patch,
+  });
+  const invoice = (status: Invoice["status"], lineItems: InvoiceLineItem[]): Invoice => ({
+    id: status, clientId: "c1", invoiceNumber: `RE-${status}`, date: "", dueDate: "", status, lineItems, createdAt: "",
+  });
+
+  it("collects sources of drafts and issued invoices, but frees cancelled ones", () => {
+    const billed = billedReferences([
+      invoice("draft", [line({ timeEntryIds: ["e1"], billingItemId: "b1" })]),
+      invoice("sent", [line({ terminIds: ["m1"] })]),
+      invoice("cancelled", [line({ timeEntryIds: ["e2"], billingItemId: "b2" })]),
+    ]);
+    expect([...billed.timeEntryIds]).toEqual(["e1"]);
+    expect([...billed.terminIds]).toEqual(["m1"]);
+    expect([...billed.billingItems]).toEqual([["b1", "RE-draft"]]);
+  });
+
+  it("drops every source from a copied line", () => {
+    expect(withoutSources(line({ timeEntryIds: ["e1"], terminIds: ["m1"], billingItemId: "b1" }))).toEqual(line({ taskIds: [] }));
   });
 });

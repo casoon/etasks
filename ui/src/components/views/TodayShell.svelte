@@ -128,7 +128,7 @@
   </header>
 
   <div class="flex flex-wrap items-center gap-x-4 gap-y-3 px-8 pb-5 flex-shrink-0">
-    <div class="flex gap-1 p-1 rounded-xl" style="background:var(--et-track)" role="group" aria-label="Tagesablauf">
+    <div class="flex flex-wrap gap-1 p-1 rounded-xl" style="background:var(--et-track)" role="group" aria-label="Tagesablauf">
       {#each STEPS as step, i (step.id)}
         {@const current = phase === step.id}
         {@const done = STEPS.findIndex(s => s.id === phase) > i}
@@ -197,8 +197,8 @@
       <TodayCloseView />
     {:else if focusOpen}
       <div
-        class="flex-1 grid overflow-y-auto px-8 pb-6 gap-6 items-start"
-        style="grid-template-columns: 280px 1fr"
+        class="flex-1 grid overflow-y-auto px-8 pb-7 gap-4 content-start items-start"
+        style="grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr))"
         use:pageReveal={{ distance: 18 }}
       >
         <PomodoroWidget />

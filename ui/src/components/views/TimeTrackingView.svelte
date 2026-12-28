@@ -11,6 +11,7 @@
   import { $projects as projectsStore, $clients as clientsStore } from '../../stores/projectStore';
   import { openToday } from '../../stores/uiStore';
   import { toast } from '../../stores/toastStore';
+  import { confirmAction } from '../../stores/confirmStore';
   import {
     addDaysToKey,
     entrySeconds,
@@ -83,9 +84,15 @@
     return date === today() ? `Heute · ${formatDate(date)}` : formatDate(date);
   }
 
-  function removeEntry(e: TimeEntry) {
+  async function removeEntry(e: TimeEntry) {
     const title = getTask(e.taskId)?.title ?? 'Gelöschte Aufgabe';
-    if (!confirm(`Zeiteintrag „${title}“ (${formatHm(entrySeconds(e) / 60)}) löschen?`)) return;
+    const confirmed = await confirmAction({
+      title: 'Zeiteintrag löschen?',
+      message: `„${title}“, ${formatHm(entrySeconds(e) / 60)}`,
+      confirmLabel: 'Löschen',
+      danger: true,
+    });
+    if (!confirmed) return;
     deleteTimeEntryById(e.id);
   }
 

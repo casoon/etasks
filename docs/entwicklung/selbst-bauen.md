@@ -1,6 +1,6 @@
 ---
 title: Selbst bauen
-description: Voraussetzungen, Befehle und der Nachbarordner renderreport, den der Build braucht.
+description: Voraussetzungen, Befehle und Aufbau des Repositories.
 order: 1
 ---
 
@@ -10,20 +10,13 @@ Solange es keinen Release gibt, ist der Quellcode der Weg zur App. Aufgebaut ist
 ## Voraussetzungen
 
 - [Node.js](https://nodejs.org) 22 oder neuer
-- [Rust](https://rustup.rs) (stable); das gebündelte SQLite in `rusqlite` 0.41 verlangt Rust 1.89
+- [Rust](https://rustup.rs) (stable) in aktueller Fassung; die Abhängigkeiten verlangen mindestens Rust 1.97
 - die [Tauri-CLI](https://tauri.app/start/prerequisites/) in Version 2: `cargo install tauri-cli --version "^2"`
-- [renderreport](https://github.com/casoon/renderreport) als **Nachbarverzeichnis** des Repositories
-
-```text
-GitHub/
-├── etasks/         ← dieses Repository
-└── renderreport/   ← wird für die PDF-Berichte gebraucht
-```
 
 ## Einrichten und starten
 
 ```sh
-npm install --prefix ui
+npm ci --legacy-peer-deps --prefix ui
 cargo tauri dev
 ```
 
@@ -41,15 +34,19 @@ Das erzeugt ein natives macOS-`.app`-Bundle unter `src-tauri/target/release/bund
 
 ```sh
 npm test
+npm run check --prefix ui
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Die Tests laufen mit vitest in `ui/`.
+`npm test` prüft die Oberfläche mit vitest, `npm run check` die Typen der Svelte-Komponenten und `cargo test` das
+Backend samt PDF-Erzeugung.
 
 ## Aufbau des Repositories
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src-tauri/` | Rust-Backend: Datenbank, Export und Sicherung, Benachrichtigungen, PDF über renderreport |
+| `src-tauri/` | Rust-Backend: Datenbank, Export und Sicherung, Benachrichtigungen, PDF |
+| `src-tauri/templates/` | Typst-Vorlagen für Rechnung, Stornorechnung und Angebot |
 | `ui/src/components/` | Svelte-Komponenten |
 | `ui/src/domain/` | reine Fachlogik mit Tests |
 | `ui/src/lib/` | Dienste für Export, Berichte und Speicher |

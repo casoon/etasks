@@ -34,6 +34,8 @@ export interface UserProfile {
   bank_name?: string;
   bic?: string;
   invoice_footer_text?: string; // z. B. "Vielen Dank für Ihren Auftrag."
+  small_business?: boolean; // Kleinunternehmer nach § 19 UStG: Rechnungen ohne Umsatzsteuer
+  e_invoice?: boolean; // Rechnungs-PDF mit eingebetteten ZUGFeRD-Daten (EN 16931)
   // Benachrichtigungen & Tagesrhythmus
   shutdown_time?: string; // "HH:MM", z. B. "17:00"
   break_interval_minutes?: number; // Pausen-Erinnerung alle N Minuten, 0 = deaktiviert
@@ -90,6 +92,8 @@ export function createDefaultUserProfile(): UserProfile {
     bank_name: "",
     bic: "",
     invoice_footer_text: "",
+    small_business: false,
+    e_invoice: false,
     shutdown_time: "17:00",
     break_interval_minutes: 90,
   };
@@ -195,12 +199,6 @@ export async function resetCorruptConfig(): Promise<void> {
   $configStatus.set({ status: "missing", message: null });
   $appConfig.set(createDefaultAppConfig());
 }
-
-export const $activeTenantName = computed($appConfig, (config) => {
-  if (!config?.active_tenant) return "";
-  const tenant = config.tenants.find((t) => t.path === config.active_tenant);
-  return tenant?.name ?? tenantNameFromPath(config.active_tenant ?? "");
-});
 
 export async function loadAppConfig(): Promise<AppConfig> {
   let config: AppConfig;

@@ -1,40 +1,24 @@
 <!-- @core -->
 <script lang="ts">
   import type { Task } from '../../domain/types';
-  import { daysSince, formatDuration, isToday, today } from '../../domain/dateUtils';
+  import { formatHm, formatTime } from '../../domain/dateUtils';
   import { toggleTask, updateTask } from '../../stores/taskStore';
-import { deleteTaskCascade } from '../../lib/taskActions';
+  import { deleteTaskCascade } from '../../lib/taskActions';
   import { openFocus } from '../../stores/uiStore';
   import { $projects as projectsStore } from '../../stores/projectStore';
-  import { TAG_COLORS } from '../../domain/types';
   import TimerButton from './TimerButton.svelte';
   import RecurringBadge from './RecurringBadge.svelte';
 
   export let task: Task;
 
   $: isDone = task.status === 'done';
-  $: projects = $projectsStore;
-  $: project = task.projectId ? projects.find(p => p.id === task.projectId) : null;
-  $: todayKey = today();
-  $: backlogAgeDays = !task.plannedDate && !task.scheduledStart && !isDone ? daysSince(task.updatedAt, todayKey) : null;
-  $: createdToday = isToday(task.createdAt, todayKey);
-  $: recentlyUpdated = isToday(task.updatedAt, todayKey) && !createdToday;
-  $: isOverdue = !isDone && !!task.plannedDate && task.plannedDate < todayKey;
-  $: isDueToday = !isDone && task.plannedDate === todayKey;
-  $: isScheduled = !isDone && !!task.scheduledStart;
-  $: accentColor = isOverdue
-    ? '#dc2626'
-    : isDueToday
-      ? '#d97706'
-      : isScheduled
-        ? 'var(--color-accent)'
-        : (project?.color ?? 'transparent');
-  $: recentMarkerClass = createdToday || recentlyUpdated ? 'task-card--recent' : '';
-  $: recentMarkerTitle = createdToday
-    ? 'Heute erstellt'
-    : recentlyUpdated
-      ? 'Heute aktualisiert'
-      : '';
+  $: project = task.projectId ? $projectsStore.find(p => p.id === task.projectId) : null;
+  $: details = [
+    project?.name ?? 'Ohne Projekt',
+    task.estimatedMinutes ? formatHm(task.estimatedMinutes) : '',
+    !isDone && task.scheduledStart ? `ab ${formatTime(task.scheduledStart)}` : '',
+    ...task.tags,
+  ].filter(Boolean).join(' · ');
 
   // Edit state
   let editing = false;
@@ -67,58 +51,16 @@ import { deleteTaskCascade } from '../../lib/taskActions';
     if (e.key === 'Enter') { saveEdit(); }
     if (e.key === 'Escape') { editing = false; }
   }
-
-  function handleToggle(e: MouseEvent) {
-    e.stopPropagation();
-    toggleTask(task.id);
-  }
-
-  function handleDelete(e: MouseEvent) {
-    e.stopPropagation();
-    deleteTaskCascade(task.id);
-  }
-
-  function handleFocus(e: MouseEvent) {
-    e.stopPropagation();
-    openFocus(task.id);
-  }
-
 </script>
 
-<!-- svelte-ignore a11y-no-static-element-interactions -->
-<div
-  class="task-card group flex items-center gap-2 px-2 py-[7px] rounded-lg transition-colors hover:bg-bg select-none min-w-0 border-l-[3px] {isDone ? 'task-card--done' : ''} {recentMarkerClass}"
-  data-task-id={task.id}
-  title={recentMarkerTitle}
-  style="border-left-color:{accentColor};"
->
-  {#if project}
-    <span class="w-[5px] h-[5px] rounded-full flex-shrink-0" style="background:{project.color}" title={project.name} />
-  {/if}
-
-  <button
-    class="w-[18px] h-[18px] border-2 border-border rounded-full flex-shrink-0 flex items-center justify-center text-[10px] transition-colors hover:border-success {isDone ? 'border-success bg-success-subtle' : ''}"
-    on:click={handleToggle}
-    aria-label={isDone ? 'Als offen markieren' : 'Als erledigt markieren'}
-  >
-    <span class="{isDone ? 'text-success' : ''}">{isDone ? '✓' : ''}</span>
-  </button>
-
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
-  <div class="flex-1 min-w-0 flex flex-col gap-[3px]" on:focusout={editing ? onEditFocusOut : undefined}>
-    {#if editing}
+<div class="et-row flex items-center gap-2 min-h-[60px] pl-2 pr-3 py-1.5" data-task-id={task.id}>
+  {#if editing}
+    <!-- svelte-ignore a11y-no-static-element-interactions -->
+    <div class="flex-1 min-w-0 flex flex-wrap gap-2 pl-2 py-1" on:focusout={onEditFocusOut}>
       <!-- svelte-ignore a11y-autofocus -->
-      <input
-        bind:value={editTitle}
-        on:keydown={handleEditKey}
-        autofocus
-        style="font-size:13px; border:1px solid var(--color-accent); border-radius:4px; padding:1px 4px; width:100%; outline:none;"
-      />
-      <select
-        bind:value={editDuration}
-        style="margin-top:3px; font-size:11px;"
-        on:change={saveEdit}
-      >
+      <input class="et-field flex-[2_1_200px]" bind:value={editTitle} on:keydown={handleEditKey} autofocus aria-label="Titel" />
+      <select class="et-field w-auto" bind:value={editDuration} aria-label="Geschätzte Dauer">
+        {#if ![15, 30, 45, 60, 90, 120].includes(editDuration)}<option value={editDuration}>{formatHm(editDuration)}</option>{/if}
         <option value={15}>15 min</option>
         <option value={30}>30 min</option>
         <option value={45}>45 min</option>
@@ -126,64 +68,35 @@ import { deleteTaskCascade } from '../../lib/taskActions';
         <option value={90}>1,5 h</option>
         <option value={120}>2 h</option>
       </select>
-      <input
-        bind:value={editTags}
-        on:keydown={handleEditKey}
-        placeholder="Tags, kommagetrennt"
-        style="margin-top:3px; font-size:11px; border:1px solid var(--color-border); border-radius:4px; padding:1px 4px; width:100%; outline:none;"
-      />
-    {:else}
-      <!-- svelte-ignore a11y-no-static-element-interactions -->
-      <span
-        class="text-[13px] leading-[1.4] text-primary overflow-hidden text-ellipsis whitespace-nowrap max-w-full {isDone ? 'line-through text-muted' : ''}"
-        on:dblclick={startEdit}
-        title="Doppelklick zum Bearbeiten"
-      >{task.title}</span>
-      {#if task.tags.length > 0}
-        <div class="flex flex-wrap gap-[3px]">
-          {#each task.tags as tag (tag)}
-            <span class="text-[10px] px-[5px] py-[1px] rounded text-primary whitespace-nowrap max-w-[80px] overflow-hidden text-ellipsis" style="background:{TAG_COLORS[tag] ?? '#e5e7eb'}">{tag}</span>
-          {/each}
-        </div>
-      {/if}
-    {/if}
-  </div>
-
-  <div class="flex items-center gap-[2px] flex-shrink-0">
-    <div class="flex items-center gap-1 text-[11px] text-muted whitespace-nowrap" title="Metadaten">
-      {#if task.recurrence}<RecurringBadge recurrence={task.recurrence} />{/if}
-      <span title="Schätzung">⏱ {formatDuration(task.estimatedMinutes ?? 0)}</span>
-      {#if isScheduled}
-        <span title="Eingeplant">◷</span>
-      {/if}
-      {#if task.notes}
-        <span title="Notizen vorhanden">📝</span>
-      {/if}
-      {#if backlogAgeDays != null && backlogAgeDays >= 7}
-        <span title={`Seit ${backlogAgeDays} Tagen im Backlog`}>⌛ {backlogAgeDays}d</span>
-      {/if}
+      <input class="et-field flex-[1_1_160px]" bind:value={editTags} on:keydown={handleEditKey} aria-label="Tags, durch Komma getrennt" placeholder="Tags, durch Komma getrennt" />
     </div>
-    <TimerButton taskId={task.id} />
+  {:else}
     <button
-      class="opacity-0 group-hover:opacity-100 text-[12px] text-muted px-[2px] transition-opacity hover:text-accent leading-none"
-      on:click={handleFocus}
-      title="Fokus starten"
-    >⏱</button>
-    <button
-      class="opacity-0 group-hover:opacity-100 text-[12px] text-muted px-[2px] transition-opacity hover:text-accent leading-none"
-      on:click={startEdit}
-      title="Bearbeiten"
-    >✎</button>
-    <button
-      class="opacity-0 group-hover:opacity-100 text-base text-muted px-[2px] transition-opacity hover:text-primary leading-none"
-      on:click={handleDelete}
-      aria-label="Task löschen"
-    >×</button>
-  </div>
+      class="w-11 h-11 flex-shrink-0 flex items-center justify-center rounded-lg"
+      aria-label="{task.title} {isDone ? 'wieder öffnen' : 'erledigen'}"
+      on:click={() => toggleTask(task.id)}
+    >
+      <span class="w-[22px] h-[22px] rounded-full flex items-center justify-center box-border" style={isDone ? 'background:var(--et-success);color:#fff' : 'border:1.5px solid var(--et-border-control)'}>
+        {#if isDone}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>{/if}
+      </span>
+    </button>
+    <span class="flex-1 min-w-0 flex flex-col">
+      <span class="font-semibold truncate {isDone ? 'line-through' : ''}" style={isDone ? 'color:var(--et-text-3)' : ''}>{task.title}</span>
+      <span class="flex items-center gap-1.5 text-[12px] min-w-0" style="color:var(--et-text-3)">
+        {#if project}<span class="w-[7px] h-[7px] rounded-full flex-shrink-0" style="background:{project.color}" aria-hidden="true"></span>{/if}
+        <span class="truncate">{details}</span>
+        {#if task.recurrence}<RecurringBadge recurrence={task.recurrence} />{/if}
+      </span>
+    </span>
+    {#if !isDone}
+      <TimerButton taskId={task.id} variant="round" />
+      <button class="et-btn et-btn-ghost et-btn-sm" aria-label="{task.title} im Fokus bearbeiten" on:click={() => openFocus(task.id)}>Fokus</button>
+    {/if}
+    <button class="et-btn et-btn-ghost et-btn-sm et-btn-icon" aria-label="{task.title} bearbeiten" on:click={startEdit}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg>
+    </button>
+    <button class="et-btn et-btn-ghost et-btn-sm et-btn-icon" aria-label="{task.title} löschen" on:click={() => deleteTaskCascade(task.id)}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+    </button>
+  {/if}
 </div>
-
-<style>
-  .task-card--recent {
-    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent);
-  }
-</style>

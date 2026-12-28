@@ -10,6 +10,7 @@ import {
 import { $appConfig } from "../stores/configStore";
 import { reinitStores } from "./storeInit";
 import { toast } from "../stores/toastStore";
+import { confirmAction } from "../stores/confirmStore";
 import { isTauriAvailable } from "./platform";
 
 export async function runExportWithFeedback(): Promise<void> {
@@ -72,9 +73,12 @@ export async function restoreFromBackupFile(file: File): Promise<boolean> {
     const lines = importSummary(parsed.lists)
       .map((e) => `${LIST_LABELS[e.name] ?? e.name}: ${e.current} vorhanden, ${e.incoming} in der Datei`)
       .join("\n");
-    const confirmed = confirm(
-      `Backup "${file.name}" in ${target} importieren?\n\nDiese Bereiche werden vollständig ersetzt:\n${lines}\n\nVorher wird automatisch eine Sicherung des aktuellen Stands angelegt.`,
-    );
+    const confirmed = await confirmAction({
+      title: `Backup „${file.name}“ in ${target} importieren?`,
+      message: `Diese Bereiche werden vollständig ersetzt:\n${lines}\n\nVorher wird automatisch eine Sicherung des aktuellen Stands angelegt.`,
+      confirmLabel: "Importieren",
+      danger: true,
+    });
     if (!confirmed) return false;
 
     let safetyCopy: string | null;

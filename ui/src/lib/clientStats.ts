@@ -22,7 +22,7 @@ export function clientStats(
   projects: readonly Pick<Project, 'id' | 'clientId' | 'status'>[],
   tasks: readonly Task[],
   entries: readonly TimeEntry[],
-  invoices: readonly Pick<Invoice, 'clientId' | 'status' | 'dueDate' | 'lineItems'>[],
+  invoices: readonly Pick<Invoice, 'clientId' | 'status' | 'dueDate' | 'lineItems' | 'cancels'>[],
   todayKey: string,
   nowMs: number,
 ): ClientStats {
@@ -46,7 +46,7 @@ export function clientStats(
     paidCount: 0,
   };
   for (const inv of invoices) {
-    if (inv.clientId !== clientId) continue;
+    if (inv.clientId !== clientId || inv.status === 'cancelled') continue;
     const gross = invoiceGrossCents(inv);
     if (inv.status === 'draft') stats.draftCount++;
     else if (inv.status === 'paid') {

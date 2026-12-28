@@ -1,8 +1,9 @@
 <!-- @module:projects -->
 <script lang="ts">
   import { $templates as templatesStore, applyProjectTemplate, removeTemplate } from '../../stores/templateStore';
+  import { confirmAction } from '../../stores/confirmStore';
   import type { ProjectTemplate } from '../../domain/types';
-  import { formatDuration } from '../../domain/dateUtils';
+  import { formatHm } from '../../domain/dateUtils';
 
   /** `null` opens the list only (preview and delete); applying needs a project. */
   export let projectId: string | null;
@@ -12,8 +13,8 @@
   let preview: ProjectTemplate | null = null;
   let applied = false;
 
-  function handleDelete(tpl: ProjectTemplate) {
-    if (!confirm(`Vorlage „${tpl.name}“ löschen?`)) return;
+  async function handleDelete(tpl: ProjectTemplate) {
+    if (!(await confirmAction({ title: `Vorlage „${tpl.name}“ löschen?`, confirmLabel: 'Löschen', danger: true }))) return;
     removeTemplate(tpl.id);
     preview = null;
   }
@@ -58,7 +59,7 @@
               on:click={() => preview = tpl}
             >
               <span class="text-[13px] font-medium text-[var(--et-text)]">{tpl.name}</span>
-              <span class="text-[12px] text-[var(--et-text-3)]">{tpl.tasks.length} Aufgaben</span>
+              <span class="text-[12px] text-[var(--et-text-3)]">{tpl.tasks.length} {tpl.tasks.length === 1 ? 'Aufgabe' : 'Aufgaben'}</span>
               {#if tpl.isBuiltIn}
                 <span class="et-badge et-badge-blue self-start">Mitgeliefert</span>
               {/if}
@@ -73,13 +74,13 @@
               {#each preview.tasks as t, i (i)}
                 <li class="flex items-center gap-2 px-2 py-2 rounded-[9px] bg-[var(--et-surface-sunken)] text-[13px]">
                   <span class="flex-1 text-[var(--et-text)] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{t.title}</span>
-                  <span class="text-[12px] text-[var(--et-text-3)] whitespace-nowrap">{formatDuration(t.estimatedMinutes)}</span>
+                  <span class="text-[12px] text-[var(--et-text-3)] whitespace-nowrap">{formatHm(t.estimatedMinutes)}</span>
                 </li>
               {/each}
             </ul>
             <div class="flex items-center justify-between pt-3 border-t border-border-subtle mt-2">
               <span class="text-[12px] text-[var(--et-text-3)]">
-                Gesamt: {formatDuration(preview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0))}
+                Gesamt: {formatHm(preview.tasks.reduce((s, t) => s + t.estimatedMinutes, 0))}
               </span>
               {#if projectId}
                 <button class="et-btn et-btn-primary" on:click={() => preview && handleApply(preview)}>Anwenden</button>

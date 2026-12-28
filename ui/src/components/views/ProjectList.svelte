@@ -10,6 +10,7 @@
   import { $timeEntries as timeEntriesStore } from '../../stores/timerStore';
   import { $navItem as navItemStore } from '../../stores/uiStore';
   import { formatHm, today } from '../../domain/dateUtils';
+  import { PROJECT_STATUS_LABELS } from '../../domain/types';
   import { deadlineLabel, deadlineState, filterProjects, projectStats, type StatusFilter } from '../../lib/projectStats';
   import TemplatePickerModal from '../modals/TemplatePickerModal.svelte';
 
@@ -18,7 +19,6 @@
   $: todayKey = today();
   $: clientName = (id: string) => clients.find((c) => c.id === id)?.name ?? '';
 
-  const STATUS_LABELS = { active: 'Aktiv', paused: 'Pausiert', done: 'Abgeschlossen' } as const;
   const FILTERS: { id: StatusFilter; label: string }[] = [
     { id: 'active', label: 'Aktiv' },
     { id: 'paused', label: 'Pausiert' },
@@ -129,7 +129,7 @@
               <span class="flex flex-col min-w-0">
                 <span class="flex items-center gap-2 min-w-0">
                   <span class="text-[15px] font-semibold truncate">{project.name}</span>
-                  {#if project.status !== 'active'}<span class="et-badge">{STATUS_LABELS[project.status]}</span>{/if}
+                  {#if project.status !== 'active'}<span class="et-badge">{PROJECT_STATUS_LABELS[project.status]}</span>{/if}
                 </span>
                 <span class="text-[12px]" style="color:var(--et-text-3)">{stats.open} offen{stats.inProgress > 0 ? ` · ${stats.inProgress} in Arbeit` : ''}</span>
               </span>
@@ -166,7 +166,7 @@
                   ? 'Kein Projekt passt zur Suche.'
                   : status === 'all'
                     ? 'Noch keine Projekte.'
-                    : `Keine Projekte mit dem Status „${STATUS_LABELS[status]}“.`}
+                    : `Keine Projekte mit dem Status „${PROJECT_STATUS_LABELS[status]}“.`}
             </p>
             {#if projects.length === 0}
               <button class="et-btn et-btn-primary" on:click={openCreate}>Erstes Projekt anlegen</button>

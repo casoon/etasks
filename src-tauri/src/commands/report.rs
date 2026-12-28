@@ -47,7 +47,7 @@ struct PdfResult(String, Vec<u8>);
 
 fn build_pdf(project: ProjectReportInput) -> Result<PdfResult, String> {
     use renderreport::components::advanced::ProgressBar;
-    use renderreport::components::{AuditTable, SummaryBox, TableColumn};
+    use renderreport::components::{AuditTable, CoverPage, SummaryBox, TableColumn};
     use renderreport::prelude::*;
 
     let engine = Engine::new().map_err(|e| e.to_string())?;
@@ -71,26 +71,29 @@ fn build_pdf(project: ProjectReportInput) -> Result<PdfResult, String> {
         task_table = task_table.add_row(vec![
             task.title.clone(),
             task.status.clone(),
-            format!("{}min", task.duration_minutes),
+            format_duration(task.duration_minutes),
         ]);
     }
 
+    let mut cover = CoverPage::plain(&project.name);
+    cover.subtitle = "Projektstatusbericht".into();
+
     let builder = engine
         .report("default")
-        .title(&escape_typst(&project.name))
-        .subtitle("Projektstatusbericht")
+        // `.title()` would print names with `*`, `_` or `@` as Typst markup.
+        .add_component(cover)
         .add_component(
             SummaryBox::new("Übersicht")
                 .add_item("Status", &project.status)
                 .add_item(
                     "Fortschritt",
                     &format!(
-                        "{}/{} Tasks ({}%)",
+                        "{}/{} Aufgaben ({} %)",
                         project.done_tasks, project.total_tasks, project.completion_rate
                     ),
                 )
-                .add_item("Geplant", &format!("{:.1}h", project.planned_hours))
-                .add_item("Getrackt", &format!("{:.1}h", project.tracked_hours)),
+                .add_item("Geplant", &format_hours(project.planned_hours))
+                .add_item("Erfasst", &format_hours(project.tracked_hours)),
         )
         .add_component(
             ProgressBar::new("Abschluss", project.completion_rate as f64)
@@ -103,21 +106,17 @@ fn build_pdf(project: ProjectReportInput) -> Result<PdfResult, String> {
     Ok(PdfResult(project.name, pdf))
 }
 
-/// Maskiert Text für `renderreport`, das den Titel roh in Typst-Markup (`[...]`) und in ein
-/// Stringliteral (`"..."`, nur `"` maskiert) einsetzt. `\u{..}` ist in beiden Kontexten gültig
-/// und ergibt das Zeichen selbst, ohne dass es als Markup, Code oder Kürzel (`--`, `...`,
-/// Listen am Zeilenanfang) wirkt. Zeilenumbrüche und Steuerzeichen werden zu Leerzeichen.
-fn escape_typst(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\\' | '"' | '#' | '[' | ']' | '{' | '}' | '$' | '*' | '_' | '<' | '>' | '@' | '`'
-            | '~' | '/' | '=' | '+' | '-' | '.' => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
-            c if c.is_control() => out.push(' '),
-            c => out.push(c),
-        }
+/// Same format as in the app: `2 h 25`, `45 min`.
+fn format_duration(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02}"),
     }
-    out
+}
+
+fn format_hours(hours: f64) -> String {
+    format_duration((hours * 60.0).round() as u32)
 }
 
 fn project_safe_name(name: &str) -> String {
@@ -141,7 +140,7 @@ mod tests {
             tracked_hours: 1.5,
             planned_hours: 3.0,
             tasks: vec![TaskReportRow {
-                title: format!("Aufgabe {name}"),
+                title: "Startseite".into(),
                 status: "Offen".into(),
                 duration_minutes: 30,
             }],
@@ -157,11 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn escape_uses_unicode_escapes_valid_in_markup_and_strings() {
-        assert_eq!(escape_typst("A]B"), "A\\u{5d}B");
-        assert_eq!(escape_typst("x\\"), "x\\u{5c}");
-        assert_eq!(escape_typst("Kunde Müller 2026"), "Kunde Müller 2026");
-        assert_eq!(escape_typst("a\nb"), "a b");
+    fn durations_use_the_format_of_the_app() {
+        assert_eq!(format_duration(45), "45 min");
+        assert_eq!(format_duration(120), "2 h");
+        assert_eq!(format_duration(125), "2 h 05");
+        assert_eq!(format_hours(3.25), "3 h 15");
     }
 
     #[test]
@@ -177,6 +176,7 @@ mod tests {
             "/ Begriff: Text",
             "#read(\"/etc/passwd\")",
             "Café Müller & Söhne",
+            "Website-Relaunch",
         ];
         for name in names {
             let Some(text) = report_text(name) else {

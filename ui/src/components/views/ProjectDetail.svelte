@@ -7,6 +7,7 @@
   import { $appConfig as appConfigStore } from '../../stores/configStore';
   import { saveAsTemplate } from '../../stores/templateStore';
   import { toast } from '../../stores/toastStore';
+  import { confirmAction } from '../../stores/confirmStore';
   import { deleteProjectCascade } from '../../lib/taskActions';
   import { isTauriAvailable } from '../../lib/platform';
   import { buildProjectReportInput, generateProjectReport } from '../../lib/reportService';
@@ -121,15 +122,19 @@
   }
 
   // ── Delete ──
-  function removeProject() {
+  async function removeProject() {
     menuOpen = false;
-    const count = $tasksStore.filter((t) => t.projectId === project.id && !t.recurrence).length;
+    const { id, name } = project;
+    const count = $tasksStore.filter((t) => t.projectId === id && !t.recurrence).length;
     if (
-      confirm(
-        `Projekt „${project.name}“ wirklich löschen?\n\nGelöscht werden auch ${count} Aufgabe(n), Rechnungspositionen, Zeiteinträge und Termine des Projekts. Rechnungen bleiben erhalten.`,
-      )
+      await confirmAction({
+        title: `Projekt „${name}“ löschen?`,
+        message: `Gelöscht werden auch ${count} Aufgabe(n), Rechnungspositionen, Zeiteinträge und Termine des Projekts. Rechnungen bleiben erhalten.`,
+        confirmLabel: 'Löschen',
+        danger: true,
+      })
     )
-      deleteProjectCascade(project.id);
+      deleteProjectCascade(id);
   }
 
   // ── PDF ──

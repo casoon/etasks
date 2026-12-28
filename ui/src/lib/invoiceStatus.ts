@@ -1,32 +1,41 @@
 // @module:billing
-// Statuswechsel von Rechnungen: gleiche Prüfung für „Gesendet“ und „Bezahlt“.
+// Statuswechsel von Rechnungen: Entwurf → Gesendet → Bezahlt. Ab „Gesendet“ ist der Inhalt gesperrt,
+// Korrekturen laufen über eine Stornorechnung.
 import type { Invoice, InvoiceStatus } from "../domain/types";
 import { diffDays, formatDateDe } from "../domain/dateUtils";
 import { calcInvoiceTotals } from "./invoiceMoney";
 
-/** Grund, warum die Rechnung nicht auf `target` gesetzt werden darf; leer, wenn erlaubt. */
-export function statusBlockedReason(
-  invoice: Pick<Invoice, "clientId" | "lineItems">,
-  target: InvoiceStatus,
+/** Grund, warum die Rechnung noch nicht als gesendet gelten darf; leer, wenn erlaubt. */
+export function sendBlockedReason(
+  invoice: Pick<Invoice, "pdfPath" | "pdfStale">,
+  checks: readonly { ok: boolean; text: string }[],
+  pdfAvailable: boolean,
 ): string {
-  if (target === "draft") return "";
-  if (!invoice.clientId) return "Wähle zuerst einen Kunden.";
-  if (invoice.lineItems.length === 0) return "Füge mindestens eine Position hinzu.";
+  const problem = checks.find((c) => !c.ok);
+  if (problem) return problem.text;
+  // Im Browser gibt es kein PDF.
+  if (!pdfAvailable) return "";
+  if (!invoice.pdfPath) return "Erzeuge zuerst das PDF.";
+  if (invoice.pdfStale) return "Das PDF ist älter als die letzte Änderung. Erzeuge es neu.";
   return "";
 }
 
-/** Zurück auf „Entwurf“ aus „Gesendet“/„Bezahlt“ erst nach Rückfrage. */
-export function needsRevertConfirmation(from: InvoiceStatus, to: InvoiceStatus): boolean {
-  return to === "draft" && from !== "draft";
+/** Inhalt gesperrt: ausgestellte Rechnungen und Stornorechnungen (Kopie der stornierten Rechnung). */
+export function isContentLocked(invoice: Pick<Invoice, "status" | "cancels">): boolean {
+  return invoice.status !== "draft" || !!invoice.cancels;
 }
 
-/** Angezeigter Status: „Überfällig“ ist abgeleitet (gesendet und Fälligkeit vor heute), kein gespeichertes Feld. */
-export type InvoiceDisplayStatus = InvoiceStatus | "overdue";
+/**
+ * Angezeigter Status: „Überfällig“ (gesendet und Fälligkeit vor heute) und „Storno“ (die ausgestellte
+ * Stornorechnung selbst) sind abgeleitet, keine gespeicherten Felder.
+ */
+export type InvoiceDisplayStatus = InvoiceStatus | "overdue" | "cancellation";
 
 export function displayStatus(
-  invoice: Pick<Invoice, "status" | "dueDate">,
+  invoice: Pick<Invoice, "status" | "dueDate" | "cancels">,
   todayKey: string,
 ): InvoiceDisplayStatus {
+  if (invoice.status === "cancelled" && invoice.cancels) return "cancellation";
   return invoice.status === "sent" && !!invoice.dueDate && invoice.dueDate < todayKey
     ? "overdue"
     : invoice.status;
@@ -37,6 +46,8 @@ export const DISPLAY_STATUS_LABEL: Record<InvoiceDisplayStatus, string> = {
   sent: "Gesendet",
   overdue: "Überfällig",
   paid: "Bezahlt",
+  cancelled: "Storniert",
+  cancellation: "Storno",
 };
 
 export type InvoiceFilter = "open" | "draft" | "sent" | "paid" | "all";
@@ -44,12 +55,14 @@ export type InvoiceFilter = "open" | "draft" | "sent" | "paid" | "all";
 /** „Offen“ = noch nicht bezahlt (Entwürfe und Gesendete); „Gesendet“ schließt Überfällige ein. */
 export function matchesFilter(invoice: Pick<Invoice, "status">, filter: InvoiceFilter): boolean {
   if (filter === "all") return true;
-  if (filter === "open") return invoice.status !== "paid";
+  if (filter === "open") return invoice.status === "draft" || invoice.status === "sent";
   return invoice.status === filter;
 }
 
-export function invoiceGrossCents(invoice: Pick<Invoice, "lineItems">): number {
-  return calcInvoiceTotals(invoice.lineItems).totalCents;
+/** Bruttobetrag; eine Stornorechnung zählt negativ. */
+export function invoiceGrossCents(invoice: Pick<Invoice, "lineItems" | "cancels">): number {
+  const total = calcInvoiceTotals(invoice.lineItems).totalCents;
+  return invoice.cancels ? -total : total;
 }
 
 /** Filter und Suche (Nummer oder Kundenname); neueste Rechnung zuerst. */
@@ -105,11 +118,11 @@ export function dueLabel(
  * 4 Bezahlt); 5 = alles erledigt.
  */
 export function invoiceStep(
-  invoice: Pick<Invoice, "status" | "pdfPath">,
+  invoice: Pick<Invoice, "status" | "pdfPath" | "pdfStale">,
   checksPass: boolean,
 ): 1 | 2 | 3 | 4 | 5 {
-  if (invoice.status === "paid") return 5;
+  if (invoice.status === "paid" || invoice.status === "cancelled") return 5;
   if (invoice.status === "sent") return 4;
   if (!checksPass) return 1;
-  return invoice.pdfPath ? 3 : 2;
+  return invoice.pdfPath && !invoice.pdfStale ? 3 : 2;
 }

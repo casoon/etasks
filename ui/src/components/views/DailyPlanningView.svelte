@@ -6,12 +6,12 @@
     $activeDate as activeDateStore,
     addTask, updateTask, reorderTasks, cloneRecurringTask,
   } from '../../stores/taskStore';
-  import { $todayBlocks as todayBlocksStore, dropTaskOnCalendar, removeBlockForTask } from '../../stores/calendarStore';
+  import { $todayBlocks as todayBlocksStore, scheduleTask, unscheduleTask } from '../../stores/calendarStore';
   import { $projects as projectsStore } from '../../stores/projectStore';
   import { $termine as termineStore } from '../../stores/terminStore';
   import { $mitTaskIds as mitStore, toggleMit } from '../../stores/planningStore';
   import { $currentWeekPlan as currentWeekPlanStore } from '../../stores/weekPlanStore';
-  import { daysSince, formatHm, isRecurringDueOn } from '../../domain/dateUtils';
+  import { daysSince, formatHm, formatTime, isRecurringDueOn } from '../../domain/dateUtils';
   import { autoScheduleTasks } from '../../domain/taskService';
   import { toast } from '../../stores/toastStore';
   import CalendarView from './CalendarView.svelte';
@@ -19,6 +19,7 @@
   import type { Task } from '../../domain/types';
   import { getTaskDragData, setTaskDragData } from '../../lib/taskDrag';
   import { taskCapacityMinutes } from '../../lib/dayStats';
+  import { moveTaskToPool, postponeTask } from '../../lib/taskActions';
 
   type PoolFilter = 'focus' | 'all' | 'recurring';
 
@@ -173,60 +174,23 @@
 
   function assignToToday(task: Task) {
     if (task.plannedDate === activeDate) return true;
-    if (task.scheduledStart) {
-      // a block on another day no longer applies
-      removeBlockForTask(task.id);
-      updateTask(task.id, { plannedDate: activeDate, scheduledStart: null, scheduledEnd: null });
-    } else {
-      updateTask(task.id, { plannedDate: activeDate });
-    }
+    postponeTask(task.id, activeDate);
     return true;
-  }
-
-  function removeFromToday(task: Task) {
-    removeBlockForTask(task.id);
-    updateTask(task.id, { plannedDate: null, scheduledStart: null, scheduledEnd: null, priorityRank: null });
   }
 
   function createDateTime(time: string): Date {
     return new Date(`${activeDate}T${time}:00`);
   }
 
-  function formatScheduledTime(value: string | null | undefined): string {
-    if (!value) return '';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime())
-      ? value
-      : date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  }
-
-  function scheduleTask(task: Task, start: Date): void {
-    const scheduledStart = start.toISOString();
-    updateTask(task.id, {
-      plannedDate: activeDate,
-      scheduledStart,
-      scheduledEnd: null,
-    });
-    dropTaskOnCalendar({ ...task, plannedDate: activeDate }, start);
-  }
-
   function quickSchedule(task: Task, time: string): void {
-    scheduleTask(task, createDateTime(time));
-  }
-
-  function unscheduleTask(task: Task): void {
-    removeBlockForTask(task.id);
-    updateTask(task.id, {
-      scheduledStart: null,
-      scheduledEnd: null,
-    });
+    scheduleTask(task.id, createDateTime(time), activeDate);
   }
 
   function autoPlanTask(task: Task): void {
     const busySlots = getBusySlots();
     const [planned] = autoScheduleTasks([{ ...task, scheduledStart: null }], busySlots, 9, 18, { date: activeDate });
     if (planned?.scheduledStart) {
-      scheduleTask(task, new Date(planned.scheduledStart));
+      scheduleTask(task.id, new Date(planned.scheduledStart), activeDate);
     } else {
       toast('Kein freier Slot mehr bis 18:00 Uhr.', 'info');
     }
@@ -278,8 +242,7 @@
 
   function acceptProposals(): void {
     for (const p of proposals) {
-      const task = todayTasks.find(t => t.id === p.taskId);
-      if (task && !task.scheduledStart) scheduleTask(task, new Date(p.start));
+      if (unscheduledTodayTasks.some(t => t.id === p.taskId)) scheduleTask(p.taskId, new Date(p.start), activeDate);
     }
     proposals = [];
   }
@@ -543,7 +506,7 @@
           <!-- svelte-ignore a11y-no-static-element-interactions -->
           <div
             class="group flex items-center gap-2 min-h-[52px] pl-2 pr-3 py-1 border-t border-[var(--et-border-subtle)] cursor-grab select-none
-              {!task.scheduledStart ? 'bg-[#FDF6EC]' : ''}
+              {!task.scheduledStart ? 'bg-[color-mix(in_srgb,var(--et-warning-soft)_40%,var(--et-surface))]' : ''}
               {draggingId === task.id && dragSource === 'today' ? 'opacity-30' : ''}
               {dragOverId === task.id && dragSource === 'today' ? 'border-t-2 !border-t-accent' : ''}"
             draggable="true"
@@ -577,7 +540,7 @@
                 <button
                   class="h-9 px-2 rounded-lg text-[12px] font-medium hover:bg-[var(--et-surface-sunken)]"
                   style="color:var(--et-text-2)"
-                  on:click={() => unscheduleTask(task)}
+                  on:click={() => unscheduleTask(task.id)}
                 >Zeit lösen</button>
               {:else}
                 <button class="h-9 px-2 rounded-lg text-[12px] font-medium hover:bg-[var(--et-surface-sunken)]" style="color:var(--et-accent-strong)" on:click={() => autoPlanTask(task)} title="Nächsten freien Slot finden">Auto</button>
@@ -585,8 +548,8 @@
                 <button class="h-9 px-2 rounded-lg text-[12px] font-medium hover:bg-[var(--et-surface-sunken)]" style="color:var(--et-text-2)" on:click={() => quickSchedule(task, '13:00')} title="Um 13:00 einplanen">13:00</button>
               {/if}
               <button
-                on:click={() => removeFromToday(task)}
-                class="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-[var(--et-surface-sunken)]"
+                on:click={() => moveTaskToPool(task.id)}
+                class="w-9 h-9 flex flex-shrink-0 items-center justify-center rounded-lg hover:bg-[var(--et-surface-sunken)]"
                 style="color:var(--et-text-3)"
                 aria-label="{task.title} aus Heute entfernen"
                 title="Aus Heute entfernen"
@@ -596,9 +559,9 @@
             </div>
 
             {#if task.scheduledStart}
-              <span class="text-[12px] font-semibold px-2 py-[3px] rounded-md tabular-nums" style="background:var(--et-accent-soft);color:var(--et-accent-strong)">{formatScheduledTime(task.scheduledStart)}</span>
+              <span class="text-[12px] font-semibold px-2 py-[3px] rounded-md tabular-nums" style="background:var(--et-accent-soft);color:var(--et-accent-strong)">{formatTime(task.scheduledStart)}</span>
             {:else if proposal}
-              <span class="text-[12px] font-semibold px-2 py-[3px] rounded-md tabular-nums whitespace-nowrap" style="border:1.5px dashed var(--et-warning-text);color:var(--et-warning-text);background:var(--et-surface)">Vorschlag {formatScheduledTime(proposal.start)}</span>
+              <span class="text-[12px] font-semibold px-2 py-[3px] rounded-md tabular-nums whitespace-nowrap" style="border:1.5px dashed var(--et-warning-text);color:var(--et-warning-text);background:var(--et-surface)">Vorschlag {formatTime(proposal.start)}</span>
             {:else}
               <span class="text-[12px] font-semibold px-2 py-[3px] rounded-md whitespace-nowrap" style="background:var(--et-warning-soft);color:var(--et-warning-text)">ohne Zeitslot</span>
             {/if}

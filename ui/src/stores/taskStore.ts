@@ -4,7 +4,7 @@ import type { Task, KanbanStatus } from '../domain/types';
 import { today, toDateKeyFromIso } from '../domain/dateUtils';
 import { createTask } from '../domain/taskService';
 import { loadTasks, upsertTask, deleteTask as dbDeleteTask } from '../lib/db';
-import { initRecurringTasks } from '../lib/recurrenceService';
+import { createInstance, initRecurringTasks, saveInstance } from '../lib/recurrenceService';
 
 export const $tasks = atom<Task[]>([]);
 export const $activeDate = atom<string>(today());
@@ -90,27 +90,10 @@ export function removeTask(id: string): void {
   $tasks.set(dbDeleteTask(id));
 }
 
-export function cloneRecurringTask(templateId: string, plannedDate: string): Task {
+export function cloneRecurringTask(templateId: string, plannedDate: string): void {
   const template = $tasks.get().find((t) => t.id === templateId);
-  if (!template) throw new Error('Recurring template not found');
-  const now = new Date().toISOString();
-  upsertTask({ ...template, generatedDates: [...(template.generatedDates ?? []), plannedDate] });
-  const clone: Task = {
-    ...template,
-    generatedDates: undefined,
-    id: crypto.randomUUID(),
-    sourceTaskId: templateId,
-    plannedDate,
-    status: 'todo',
-    recurrence: undefined,
-    kanbanStatus: undefined,
-    sortOrder: null,
-    createdAt: now,
-    updatedAt: now,
-    completedAt: null,
-  };
-  $tasks.set(upsertTask(clone));
-  return clone;
+  if (!template) return;
+  $tasks.set(saveInstance(template, createInstance(template, plannedDate)));
 }
 
 export function reorderTasks(orderedIds: string[]): void {

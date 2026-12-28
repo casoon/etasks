@@ -18,6 +18,12 @@ eTasks steht in einer frühen Alpha. Diese Punkte sind bewusste Entscheidungen o
   Start auf macOS braucht eine ausdrückliche Bestätigung.
 - **Keine Buchhaltung.** Rechnungen und Angebote entstehen als PDF. Buchführung, Zahlungsabgleich und
   Steuererklärung bleiben im Buchhaltungswerkzeug.
+- **E-Rechnung noch nicht extern geprüft.** Die App bettet auf Wunsch ZUGFeRD-Daten ein, sie sind aber nicht mit
+  einem externen Prüfwerkzeug validiert.
+- **Kein Land im Adressfeld.** Die PDFs drucken Straße, Postleitzahl und Ort des Kunden, aber kein Land. Das
+  betrifft Rechnungen und Angebote ins Ausland.
+- **Kein Rückweg bei der Datenbank.** Eine ältere App-Version öffnet eine umgestellte Datenbank nicht mehr. Siehe
+  [Daten und Sicherung](../../rechnungen-und-daten/daten-und-sicherung/#datenbank-und-app-version).
 - **Sicherung bleibt Aufgabe der Nutzerin oder des Nutzers.** Die App sichert lokal und behält die letzten 14
   Stände; eine Cloud-Sicherung gibt es nicht.
 - **PDF-Erzeugung nur in der Desktop-App.** Außerhalb davon sind die PDF-Knöpfe deaktiviert.

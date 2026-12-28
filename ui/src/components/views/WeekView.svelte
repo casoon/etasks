@@ -173,14 +173,14 @@
         <section aria-label="Durchlaufzeit" class="et-card flex flex-col gap-2 px-5 pt-4 pb-4.5">
           <div class="flex items-center gap-3">
             <h2 class="et-h2 flex-1">Durchlaufzeit</h2>
-            <span class="text-[12px]" style="color:var(--et-text-3)">{leadTime.count} erledigte Aufgaben insgesamt</span>
+            <span class="text-[12px]" style="color:var(--et-text-3)">{leadTime.count} {leadTime.count === 1 ? 'erledigte Aufgabe' : 'erledigte Aufgaben'} insgesamt</span>
           </div>
           <span class="text-[24px] font-bold">{leadTime.avgDays == null ? '–' : `${leadTime.avgDays} Tage`}</span>
           <span class="text-[13px]" style="color:var(--et-text-3)">Durchschnitt von Erstellung bis Abschluss, alle Wochen.</span>
           {#each leadTime.byProject as item (item.name)}
             <div class="flex items-center justify-between gap-3 text-[13px]">
               <span class="flex items-center gap-2 min-w-0"><span class="w-2 h-2 rounded-full flex-shrink-0" style="background:{item.color}" aria-hidden="true"></span><span class="truncate">{item.name}</span></span>
-              <span class="whitespace-nowrap" style="color:var(--et-text-3)">{item.avgDays} Tage · {item.count} Aufgaben</span>
+              <span class="whitespace-nowrap" style="color:var(--et-text-3)">{item.avgDays} {item.avgDays === 1 ? 'Tag' : 'Tage'} · {item.count} {item.count === 1 ? 'Aufgabe' : 'Aufgaben'}</span>
             </div>
           {/each}
         </section>

@@ -40,19 +40,9 @@ export function formatTime(isoStr: string): string {
   return new Date(isoStr).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 }
 
-export function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes}m`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
-}
-
+/** Like formatHm, but with seconds below one minute: `45 s`. */
 export function formatTrackedTime(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  return seconds < 60 ? `${seconds} s` : formatHm(Math.floor(seconds / 60));
 }
 
 /** Dauer eines Zeiteintrags in Sekunden; Altdaten kennen nur ganze Minuten. */
